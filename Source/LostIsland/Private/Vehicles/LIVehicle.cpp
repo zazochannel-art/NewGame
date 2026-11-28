@@ -112,6 +112,26 @@ ALIVehicle::ALIVehicle()
 		DustPuffs->SetStaticMesh(PuffShape.Object);
 	}
 
+	auto MakeWorldSpaceEffect = [this](const TCHAR* EffectName, UStaticMesh* EffectShape)
+	{
+		UInstancedStaticMeshComponent* Effect = CreateDefaultSubobject<UInstancedStaticMeshComponent>(EffectName);
+		Effect->SetupAttachment(Chassis);
+		Effect->SetUsingAbsoluteLocation(true);
+		Effect->SetUsingAbsoluteRotation(true);
+		Effect->SetUsingAbsoluteScale(true);
+		Effect->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Effect->SetCastShadow(false);
+		Effect->SetCanEverAffectNavigation(false);
+		if (EffectShape)
+		{
+			Effect->SetStaticMesh(EffectShape);
+		}
+		return Effect;
+	};
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> MarkShape(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	ExhaustSmoke = MakeWorldSpaceEffect(TEXT("ExhaustSmoke"), PuffShape.Succeeded() ? PuffShape.Object : nullptr);
+	TyreTracks = MakeWorldSpaceEffect(TEXT("TyreTracks"), MarkShape.Succeeded() ? MarkShape.Object : nullptr);
+
 	DisplayName = LOCTEXT("Vehicle", "Vehicle");
 }
 
@@ -163,6 +183,10 @@ void ALIVehicle::BeginPlay()
 	TailLight->SetRelativeLocation(FVector(-BoxExtent.X - 25.f, 0.f, 0.f));
 	DustPuffs->SetWorldLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 	DustPuffs->SetMaterial(0, LIGetTintedMaterial(DustColor));
+	ExhaustSmoke->SetWorldLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+	ExhaustSmoke->SetMaterial(0, LIGetTintedMaterial(ExhaustSize > 1.2f ? FLinearColor(0.16f, 0.16f, 0.17f) : FLinearColor(0.42f, 0.42f, 0.44f)));
+	TyreTracks->SetWorldLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+	TyreTracks->SetMaterial(0, LIGetTintedMaterial(TyreTrackColor));
 	LightCheckTimer = FMath::FRand(); // spread the checks over frames
 }
 
@@ -637,6 +661,8 @@ void ALIVehicle::Tick(float DeltaSeconds)
 	if (GetNetMode() != NM_DedicatedServer)
 	{
 		UpdateEffects(DeltaSeconds);
+		UpdateExhaust(DeltaSeconds);
+		UpdateTyreTracks(DeltaSeconds);
 		UpdateLights(DeltaSeconds);
 	}
 	if (IsLocallyControlled())
@@ -999,6 +1025,164 @@ void ALIVehicle::UpdateEffects(float DeltaSeconds)
 	DustPuffs->AddInstances(Transforms, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
 }
 
+void ALIVehicle::UpdateExhaust(float DeltaSeconds)
+{
+	if (ExhaustOffset.IsNearlyZero() || !ExhaustSmoke->GetStaticMesh())
+	{
+		return;
+	}
+
+	// Engine on while someone drives and there is fuel (or the machine needs none). Puffs with the throttle.
+	const bool bEngineOn = GetDriver() != nullptr && (!UsesFuel() || Fuel > 0.f);
+	const FTransform ChassisTransform = Chassis->GetComponentTransform();
+	if (bEngineOn)
+	{
+		const float Load = FMath::Abs(ThrottleInput);
+		SmokeAccumulator += (3.f + 16.f * Load) * DeltaSeconds;
+		const FVector Outlet = ChassisTransform.TransformPosition(ExhaustOffset);
+		const FVector Blow = ChassisTransform.TransformVectorNoScale(ExhaustDirection.GetSafeNormal());
+		const FVector CarVelocity = GetVelocity();
+		while (SmokeAccumulator >= 1.f && SmokePuffs.Num() < 40)
+		{
+			SmokeAccumulator -= 1.f;
+			FDustPuff& Puff = SmokePuffs.AddDefaulted_GetRef();
+			Puff.Location = Outlet;
+			Puff.Velocity = CarVelocity * 0.6f + Blow * (90.f + 220.f * Load)
+				+ FVector(FMath::FRandRange(-15.f, 15.f), FMath::FRandRange(-15.f, 15.f), FMath::FRandRange(20.f, 50.f));
+			Puff.Life = FMath::FRandRange(0.8f, 1.5f) * (0.8f + 0.4f * Load);
+			Puff.Size = FMath::FRandRange(0.08f, 0.13f) * ExhaustSize * (0.8f + 0.7f * Load);
+		}
+	}
+	else
+	{
+		SmokeAccumulator = 0.f;
+	}
+
+	if (SmokePuffs.Num() == 0)
+	{
+		if (ExhaustSmoke->GetInstanceCount() > 0)
+		{
+			ExhaustSmoke->ClearInstances();
+		}
+		return;
+	}
+
+	TArray<FTransform> Transforms;
+	Transforms.Reserve(SmokePuffs.Num());
+	for (int32 Index = SmokePuffs.Num() - 1; Index >= 0; --Index)
+	{
+		FDustPuff& Puff = SmokePuffs[Index];
+		Puff.Age += DeltaSeconds;
+		if (Puff.Age >= Puff.Life)
+		{
+			SmokePuffs.RemoveAtSwap(Index);
+			continue;
+		}
+		Puff.Velocity *= FMath::Max(0.f, 1.f - 2.5f * DeltaSeconds);
+		Puff.Velocity.Z += 60.f * DeltaSeconds; // warm: drifts up
+		Puff.Location += Puff.Velocity * DeltaSeconds;
+		const float T = Puff.Age / Puff.Life;
+		const float Scale = Puff.Size * (0.6f + 3.f * T) * (1.f - T * T);
+		Transforms.Add(FTransform(FQuat::Identity, Puff.Location, FVector(FMath::Max(Scale, 0.01f))));
+	}
+	ExhaustSmoke->ClearInstances();
+	ExhaustSmoke->AddInstances(Transforms, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
+}
+
+void ALIVehicle::UpdateTyreTracks(float DeltaSeconds)
+{
+	if (!TyreTracks->GetStaticMesh())
+	{
+		return;
+	}
+
+	constexpr int32 MaxMarks = 320;
+	constexpr float MarkSpacing = 60.f;
+	if (LastMarkPoints.Num() != Wheels.Num())
+	{
+		LastMarkPoints.Init(FVector::ZeroVector, Wheels.Num());
+	}
+
+	// New marks: one flat strip per grounded wheel every MarkSpacing of travel (not the small jockey wheels).
+	for (int32 WheelIndex = 0; WheelIndex < Wheels.Num(); ++WheelIndex)
+	{
+		const FLIVehicleWheel& Wheel = Wheels[WheelIndex];
+		FVector& Last = LastMarkPoints[WheelIndex];
+		if (!Wheel.bGrounded || Wheel.Radius < 25.f)
+		{
+			Last = FVector::ZeroVector;
+			continue;
+		}
+		const FVector Point = Wheel.ContactPoint + Wheel.ContactNormal * 1.f;
+		if (Last.IsZero())
+		{
+			Last = Point;
+			continue;
+		}
+		const float Travel = FVector::Dist(Point, Last);
+		if (Travel < MarkSpacing)
+		{
+			continue;
+		}
+		if (Travel > MarkSpacing * 4.f) // teleported or reset: start a new trail
+		{
+			Last = Point;
+			continue;
+		}
+
+		const FVector Along = (Point - Last) / Travel;
+		const FQuat Rotation = FRotationMatrix::MakeFromXZ(Along, Wheel.ContactNormal).ToQuat();
+		const FVector Scale(Travel * 1.08f / 100.f, Wheel.Width * 0.9f / 100.f, 0.015f); // the cube is 1 m
+		FTyreMark Mark;
+		Mark.Transform = FTransform(Rotation, (Point + Last) * 0.5f, Scale);
+		if (TyreMarks.Num() < MaxMarks)
+		{
+			TyreMarks.Add(Mark);
+		}
+		else
+		{
+			TyreMarks[NextTyreMark] = Mark;
+		}
+		NextTyreMark = (NextTyreMark + 1) % MaxMarks;
+		Last = Point;
+		bTyreTracksDirty = true;
+	}
+
+	// Age the marks; refresh the instances a few times a second (they narrow away at the end of their life).
+	TyreTrackRefresh -= DeltaSeconds;
+	const bool bRefresh = TyreTrackRefresh <= 0.f;
+	const float Elapsed = bRefresh ? 0.25f - TyreTrackRefresh : 0.f;
+	if (!bRefresh && !bTyreTracksDirty)
+	{
+		return;
+	}
+	if (bRefresh)
+	{
+		TyreTrackRefresh = 0.25f;
+	}
+	bTyreTracksDirty = false;
+
+	TArray<FTransform> Transforms;
+	Transforms.Reserve(TyreMarks.Num());
+	for (FTyreMark& Mark : TyreMarks)
+	{
+		Mark.Age += Elapsed;
+		if (Mark.Age >= TyreTrackLifetime)
+		{
+			continue;
+		}
+		const float Fade = FMath::Clamp((TyreTrackLifetime - Mark.Age) / (TyreTrackLifetime * 0.25f), 0.f, 1.f);
+		FTransform Shown = Mark.Transform;
+		Shown.SetScale3D(Mark.Transform.GetScale3D() * FVector(1.f, FMath::Max(Fade, 0.05f), 1.f));
+		Transforms.Add(Shown);
+	}
+	TyreTracks->ClearInstances();
+	if (Transforms.Num() > 0)
+	{
+		TyreTracks->AddInstances(Transforms, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
+	}
+}
+
 void ALIVehicle::UpdateWheelVisuals(float DeltaSeconds)
 {
 	for (FLIVehicleWheel& Wheel : Wheels)
@@ -1102,6 +1286,9 @@ ALIPickupTruck::ALIPickupTruck()
 	SeatOffset = FVector(30.f, -40.f, 30.f);
 	DragArea = 0.9f;
 	HeadlightOffset = FVector(238.f, 0.f, 8.f);
+	ExhaustOffset = FVector(-238.f, 55.f, -36.f); // tailpipe under the rear bumper
+	ExhaustDirection = FVector(-1.f, 0.f, 0.f);
+	ExhaustSize = 0.8f;
 
 	auto MakeWheel = [](const FVector& Mount, bool bFront)
 	{

@@ -211,6 +211,14 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInstancedStaticMeshComponent> DustPuffs;
 
+	/** Exhaust smoke while the engine runs (world-space instances, cosmetic). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UInstancedStaticMeshComponent> ExhaustSmoke;
+
+	/** Tyre marks left in the dirt (world-space instances, cosmetic, fade after a while). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UInstancedStaticMeshComponent> TyreTracks;
+
 	// ---- Setup ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle")
 	FText DisplayName;
@@ -338,6 +346,25 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Effects", meta = (ClampMin = "0.0"))
 	float DustRate = 14.f;
 
+	/** Exhaust pipe outlet in chassis space. Zero = no smoke (e.g. trailers). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Effects")
+	FVector ExhaustOffset = FVector::ZeroVector;
+
+	/** Direction the exhaust blows, in chassis space (up for a stack, back for a tailpipe). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Effects")
+	FVector ExhaustDirection = FVector::UpVector;
+
+	/** Diesel soot: bigger, darker puffs (tractor, dump truck). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Effects", meta = (ClampMin = "0.1"))
+	float ExhaustSize = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Effects")
+	FLinearColor TyreTrackColor = FLinearColor(0.24f, 0.19f, 0.13f);
+
+	/** Seconds a tyre mark stays before it fades out. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Effects", meta = (ClampMin = "1.0"))
+	float TyreTrackLifetime = 45.f;
+
 	// ---- Camera ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Camera", meta = (Units = "cm"))
 	float CameraDistance = 900.f;
@@ -433,6 +460,21 @@ private:
 	};
 	TArray<FDustPuff> Puffs;
 	float DustAccumulator = 0.f;
+	TArray<FDustPuff> SmokePuffs;
+	float SmokeAccumulator = 0.f;
+	void UpdateExhaust(float DeltaSeconds);
+
+	struct FTyreMark
+	{
+		FTransform Transform;
+		float Age = 0.f;
+	};
+	TArray<FTyreMark> TyreMarks;   // ring buffer
+	int32 NextTyreMark = 0;
+	TArray<FVector> LastMarkPoints; // per wheel; ZeroVector = no previous point (airborne / just landed)
+	float TyreTrackRefresh = 0.f;
+	bool bTyreTracksDirty = false;
+	void UpdateTyreTracks(float DeltaSeconds);
 	float LightCheckTimer = 0.f;
 	bool bLightsOn = false;
 	void UpdateEffects(float DeltaSeconds);
