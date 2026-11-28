@@ -8,6 +8,7 @@
 #include "Visuals/LILowPolyMesh.h"
 
 #include "Components/BoxComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Math/RandomStream.h"

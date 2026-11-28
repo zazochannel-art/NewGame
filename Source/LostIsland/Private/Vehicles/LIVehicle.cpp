@@ -867,27 +867,27 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 	int32 GroundedWheels = 0;
 	for (int32 A = 0; A < NumWheels; ++A)
 	{
-		const FLIVehicleWheel& Left = Wheels[A];
-		GroundedWheels += Left.bGrounded ? 1 : 0;
-		if (Left.MountPoint.Y >= 0.f)
+		const FLIVehicleWheel& LeftWheel = Wheels[A];
+		GroundedWheels += LeftWheel.bGrounded ? 1 : 0;
+		if (LeftWheel.MountPoint.Y >= 0.f)
 		{
 			continue;
 		}
 		for (int32 B = 0; B < NumWheels; ++B)
 		{
-			const FLIVehicleWheel& Right = Wheels[B];
-			if (Right.MountPoint.Y <= 0.f || !FMath::IsNearlyEqual(static_cast<float>(Right.MountPoint.X), static_cast<float>(Left.MountPoint.X), 5.f))
+			const FLIVehicleWheel& RightWheel = Wheels[B];
+			if (RightWheel.MountPoint.Y <= 0.f || !FMath::IsNearlyEqual(static_cast<float>(RightWheel.MountPoint.X), static_cast<float>(LeftWheel.MountPoint.X), 5.f))
 			{
 				continue;
 			}
-			const float Force = (Left.Compression - Right.Compression) * AntiRollRate;
-			if (Left.bGrounded)
+			const float Force = (LeftWheel.Compression - RightWheel.Compression) * AntiRollRate;
+			if (LeftWheel.bGrounded)
 			{
-				Chassis->AddForceAtLocation(Up * Force, Transform.TransformPosition(Left.MountPoint));
+				Chassis->AddForceAtLocation(Up * Force, Transform.TransformPosition(LeftWheel.MountPoint));
 			}
-			if (Right.bGrounded)
+			if (RightWheel.bGrounded)
 			{
-				Chassis->AddForceAtLocation(Up * -Force, Transform.TransformPosition(Right.MountPoint));
+				Chassis->AddForceAtLocation(Up * -Force, Transform.TransformPosition(RightWheel.MountPoint));
 			}
 			break;
 		}
