@@ -26,6 +26,7 @@ class ULISettingsMenu;
  *     LIPlace                        (same as G)
  *     LISetTime <Hours>              (e.g. 21 for night)
  *     LIRain <0..1>                  (0 = clear sky, 1 = downpour)
+ *     LIRipenFields                  (every sown / growing patch becomes ripe now)
  *     LIScreenshotTour [Quit]        (day, beach, forest, wreck, sunset: screenshot + FPS each; 1 = quit after)
  *
  * Save commands (all builds):  LISave, LILoad, LINewGame   (also F5 / F9 on the character)
@@ -150,6 +151,10 @@ public:
 	UFUNCTION(Exec)
 	void LIRain(float Amount);
 
+	/** Debug: every sown or growing patch on every field becomes ripe now. */
+	UFUNCTION(Exec)
+	void LIRipenFields();
+
 	UFUNCTION(Exec)
 	void LISetStat(const FString& StatName, float Value);
 
@@ -201,6 +206,9 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void ServerDebugRain(float Amount);
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugRipenFields();
 
 	UFUNCTION(Server, Reliable)
 	void ServerSaveGame();

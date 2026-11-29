@@ -19,6 +19,7 @@
 #include "World/LIStorageChest.h"
 #include "EngineUtils.h"
 #include "Core/LIGameState.h"
+#include "Farm/LIFarmField.h"
 #include "Save/LISaveSubsystem.h"
 #include "Crafting/LICraftingComponent.h"
 #include "Resources/LIResourceNode.h"
@@ -448,6 +449,7 @@ void ALIPlayerController::LIGoToCrashSite() { ServerDebugGoToCrashSite(); }
 void ALIPlayerController::LIGoToSea() { ServerDebugGoToSea(); }
 void ALIPlayerController::LISetTime(float Hours) { ServerDebugSetTime(Hours); }
 void ALIPlayerController::LIRain(float Amount) { ServerDebugRain(Amount); }
+void ALIPlayerController::LIRipenFields() { ServerDebugRipenFields(); }
 
 // --- Debug commands (server) ---
 
@@ -561,6 +563,16 @@ void ALIPlayerController::ServerDebugRain_Implementation(float Amount)
 	if (ALIGameState* GameState = GetWorld()->GetGameState<ALIGameState>())
 	{
 		GameState->SetRain(Amount, 8.f);
+	}
+#endif
+}
+
+void ALIPlayerController::ServerDebugRipenFields_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	for (TActorIterator<ALIFarmField> It(GetWorld()); It; ++It)
+	{
+		It->DebugRipenAll();
 	}
 #endif
 }

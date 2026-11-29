@@ -227,6 +227,16 @@ FText ALITractor::GetStatusText() const
 			break;
 		}
 	}
+	if (Implement == ELIFarmTool::Seeder)
+	{
+		int32 SeedCost = 0;
+		for (TActorIterator<ALIFarmField> It(GetWorld()); It; ++It)
+		{
+			SeedCost = It->SeedCostPerCell;
+			break;
+		}
+		return FText::Format(LOCTEXT("SeedStatus", "{0}   Seed: {1} coins per patch"), FieldText, FText::AsNumber(SeedCost));
+	}
 	if (!Trailer)
 	{
 		return Implement == ELIFarmTool::Harvester
@@ -314,6 +324,11 @@ void ALITractor::WorkFields()
 		}
 	}
 
+	// The seeder pays for its seed as it sows, patch by patch.
+	ALIGameState* GameState = GetWorld()->GetGameState<ALIGameState>();
+	const bool bPaySeed = Implement == ELIFarmTool::Seeder && GameState && GameState->IsFarmEconomyEnabled();
+	bool bOutOfSeedMoney = false;
+
 	// Sample points across the working width, under the middle of the implement.
 	const FTransform Transform = GetActorTransform();
 	const FVector Center = HitchPoint - FVector(90.f, 0.f, 0.f);
@@ -325,15 +340,43 @@ void ALITractor::WorkFields()
 		for (const float X : { 0.f, -60.f })
 		{
 			const FVector Point = Transform.TransformPosition(Center + FVector(X, Y, 0.f));
-			if (ALIFarmField* Field = FindFieldUnder(Point))
+			ALIFarmField* Field = FindFieldUnder(Point);
+			if (!Field)
 			{
-				Harvested += Field->ApplyTool(Point, Implement);
+				continue;
 			}
+			if (bPaySeed)
+			{
+				const int32 SeedCost = Field->SeedCostPerCell;
+				if (!Field->WouldWork(Point, Implement))
+				{
+					continue;
+				}
+				// Broke with nothing to sell would be a dead end: then the seed comes on credit (free).
+				const bool bOnCredit = GameState->GetMoney() < SeedCost && GameState->GetGrainKg() <= 0 && !(GrainTrailer && GrainTrailer->GetGrainKg() > 0);
+				if (!bOnCredit && !GameState->SpendMoney(SeedCost))
+				{
+					bOutOfSeedMoney = true;
+					continue;
+				}
+				bool bSown = false;
+				Field->ApplyTool(Point, Implement, &bSown);
+				if (!bSown && !bOnCredit && SeedCost > 0)
+				{
+					GameState->SetFarmState(GameState->GetMoney() + SeedCost, GameState->GetGrainKg()); // refund
+				}
+				continue;
+			}
+			Harvested += Field->ApplyTool(Point, Implement);
 		}
 	}
 	if (Harvested > 0 && GrainTrailer)
 	{
 		GrainTrailer->AddGrain(Harvested); // the last bit of a full trailer spills
+	}
+	if (bOutOfSeedMoney)
+	{
+		TellDriver(LOCTEXT("NoSeedMoney", "Out of coins for seed: sell some grain at the silo first."));
 	}
 }
 

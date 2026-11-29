@@ -20,7 +20,8 @@ enum class ELIFieldCell : uint8
 	Sprout,   // short green shoots
 	Growing,  // tall green wheat
 	Ripe,     // golden, ready to harvest
-	Stubble   // harvested: short dry stalks (plough again to start over)
+	Stubble,  // harvested: short dry stalks (plough again to start over)
+	Withered  // ripe too long: grey-brown, bent stalks, still harvestable for a fraction of the grain
 };
 
 /** Implement on the tractor's hitch. */
@@ -38,6 +39,7 @@ enum class ELIFarmTool : uint8
  *
  * A rectangular field split into square patches (cells). Each cell goes Grass -> Plowed (plough) -> Sown (seeder)
  * -> Sprout -> Growing -> Ripe (time) -> Stubble (harvester, gives grain) -> Plowed again.
+ * A ripe cell left standing for RipeHoldSeconds withers: the harvester then gets only WitheredYieldFraction.
  *
  * The server owns the state: tools call ApplyTool, growth runs on a 1 s timer. The per-cell states replicate as one
  * byte array; every machine rebuilds the look (soil patches as a procedural mesh, plants as instanced cones) when
@@ -56,8 +58,17 @@ public:
 	/** Before FinishSpawning (server): size in cells and which field of the valley this is (saves use the index). */
 	void Setup(int32 InFieldIndex, int32 InCellsX, int32 InCellsY, float InCellSize);
 
-	/** Server: work the cell under WorldPoint with Tool. Returns kilograms of grain harvested (0 for other tools). */
-	int32 ApplyTool(const FVector& WorldPoint, ELIFarmTool Tool);
+	/**
+	 * Server: work the cell under WorldPoint with Tool. Returns kilograms of grain harvested (0 for other tools).
+	 * bOutWorked (optional) says whether the cell changed, e.g. so the seeder only pays for seed it really sowed.
+	 */
+	int32 ApplyTool(const FVector& WorldPoint, ELIFarmTool Tool, bool* bOutWorked = nullptr);
+
+	/** Whether Tool would change the cell under WorldPoint (no side effects). */
+	bool WouldWork(const FVector& WorldPoint, ELIFarmTool Tool) const;
+
+	/** Server, debug: every sown or growing cell becomes ripe now. */
+	void DebugRipenAll();
 
 	/** Whether a world position is over this field (ignores height). */
 	bool ContainsPoint(const FVector& WorldPoint) const;
@@ -86,6 +97,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LostIsland|Farm", meta = (ClampMin = "1"))
 	int32 YieldPerCell = 25;
 
+	/** Coins of seed per sown cell (the seeder pays as it sows). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LostIsland|Farm", meta = (ClampMin = "0"))
+	int32 SeedCostPerCell = 3;
+
+	/** Real seconds a ripe cell waits for the harvester before it withers. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LostIsland|Farm", meta = (ClampMin = "10.0", Units = "s"))
+	float RipeHoldSeconds = 720.f;
+
+	/** Share of the normal yield a withered cell still gives. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LostIsland|Farm", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float WitheredYieldFraction = 0.4f;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -105,6 +128,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> RipePlants;
+
+	UPROPERTY(VisibleAnywhere, Category = "Components")
+	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> WitheredPlants;
 
 private:
 	UFUNCTION()
@@ -131,7 +157,7 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Cells)
 	TArray<uint8> Cells;
 
-	/** Server only: 0..1 from sowing to ripe, per cell. */
+	/** Server only: 0..1 from sowing to ripe, then on past 1 while ripe (withers at 1 + RipeHoldSeconds / GrowthSeconds). */
 	TArray<float> Growth;
 
 	bool bVisualDirty = true;
@@ -142,7 +168,9 @@ private:
 /**
  * ALIGrainSilo
  *
- * The farm's buyer, in the yard: E sells all harvested grain for coins (see ALIGameState::SellGrain).
+ * The farm's store and buyer, in the yard. E with a loaded grain trailer parked nearby unloads it into the silo;
+ * E with grain in the silo (and no loaded trailer) sells it all at today's market price (see ALIGameState).
+ * So the player can keep grain until the price is good.
  */
 UCLASS()
 class LOSTISLAND_API ALIGrainSilo : public AActor, public ILIInteractable
