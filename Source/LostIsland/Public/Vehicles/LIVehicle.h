@@ -114,6 +114,17 @@ public:
 	/** Server: the driver gets out. Returns false if there was nobody driving. */
 	bool ExitVehicle();
 
+	/** Dev check (LIVehicleTest): drive with this input as if the driver held the keys (server). */
+	void DevSetInput(float InThrottle, float InSteer)
+	{
+		ThrottleInput = FMath::Clamp(InThrottle, -1.f, 1.f);
+		SteerInput = FMath::Clamp(InSteer, -1.f, 1.f);
+		bHandbrake = false;
+	}
+
+	/** Dev check: speed, steer and one entry per imported wheel mesh (physics wheel it follows, spin, steer yaw). */
+	FString DevDescribeModelWheels() const;
+
 	/** The character behind a pawn: the pawn itself, or the driver of a vehicle. */
 	static ALICharacter* GetCharacterFromPawn(APawn* Pawn);
 

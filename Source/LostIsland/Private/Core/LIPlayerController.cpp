@@ -24,6 +24,8 @@
 #include "Crafting/LICraftingComponent.h"
 #include "Resources/LIResourceNode.h"
 #include "GameFramework/HUD.h"
+#include "Vehicles/LIVehicle.h"
+#include "Vehicles/LIFarmVehicles.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
@@ -771,6 +773,190 @@ void ALIPlayerController::ServerDebugGoToBoar_Implementation()
 		MyPawn->TeleportTo(Nearest->GetActorLocation() + FVector(600.f, 0.f, 150.f), FRotator(0.f, 180.f, 0.f));
 		UE_LOG(LogLostIsland, Log, TEXT("LIGoToBoar: next to %s."), *Nearest->GetName());
 	}
+#endif
+}
+
+void ALIPlayerController::LIVehicleTest(int32 bQuitWhenDone)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority())
+	{
+		UE_LOG(LogLostIsland, Warning, TEXT("LIVehicleTest: run it on the host or in standalone."));
+		return;
+	}
+
+	// One vehicle at a time: wait for shaders, spawn and get in, drive turning left, then right, then the next.
+	struct FState
+	{
+		TArray<TSubclassOf<ALIVehicle>> Classes;
+		int32 Index = -1;
+		int32 Phase = 0; // 0 wait, 1 spawned (turning left), 2 turning right
+		double PhaseStart = 0.0;
+		TWeakObjectPtr<ALIVehicle> Vehicle;
+		TWeakObjectPtr<ALICharacter> Character;
+		bool bQuit = false;
+	};
+	TSharedRef<FState> State = MakeShared<FState>();
+	State->Classes = { ALITractor::StaticClass(), ALIPickupTruck::StaticClass(), ALIBulldozer::StaticClass(),
+		ALIBuggy::StaticClass(), ALIOffroader::StaticClass() };
+	State->bQuit = bQuitWhenDone != 0;
+	State->Character = ALIVehicle::GetCharacterFromPawn(GetPawn());
+	State->PhaseStart = GetWorld()->GetTimeSeconds();
+	UE_LOG(LogLostIsland, Log, TEXT("LIVehicleTest: starting (%d vehicles)."), State->Classes.Num());
+
+	GetWorldTimerManager().SetTimer(VehicleTestTimer, FTimerDelegate::CreateWeakLambda(this, [this, State]()
+	{
+		UWorld* World = GetWorld();
+		const double Now = World->GetTimeSeconds();
+		const double InPhase = Now - State->PhaseStart;
+		auto Shot = [this, State](const TCHAR* Suffix)
+		{
+			const FString File = FPaths::ScreenShotDir() / FString::Printf(TEXT("LIVehicle_%d_%s_%s.png"), State->Index,
+				*State->Classes[State->Index]->GetName(), Suffix);
+			FScreenshotRequest::RequestScreenshot(File, false, false);
+		};
+		auto Finish = [this, State]()
+		{
+			if (ALIVehicle* Vehicle = State->Vehicle.Get())
+			{
+				Vehicle->ExitVehicle();
+				Vehicle->Destroy();
+			}
+			State->Vehicle.Reset();
+		};
+
+		if (State->Phase == 0)
+		{
+			const bool bShadersBusy = GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0;
+			if (InPhase < 3.0 || (bShadersBusy && InPhase < 300.0))
+			{
+				return;
+			}
+			++State->Index;
+			if (!State->Classes.IsValidIndex(State->Index))
+			{
+				GetWorldTimerManager().ClearTimer(VehicleTestTimer);
+				UE_LOG(LogLostIsland, Log, TEXT("LIVehicleTest: done."));
+				if (State->bQuit)
+				{
+					ConsoleCommand(TEXT("quit"));
+				}
+				return;
+			}
+			if (!State->Character.IsValid())
+			{
+				State->Character = ALIVehicle::GetCharacterFromPawn(GetPawn()); // -ExecCmds can run before the first pawn
+			}
+			ALICharacter* Character = State->Character.Get();
+			if (!Character)
+			{
+				--State->Index; // try again in a moment
+				if (InPhase > 120.0)
+				{
+					UE_LOG(LogLostIsland, Warning, TEXT("LIVehicleTest: no character to drive with."));
+					GetWorldTimerManager().ClearTimer(VehicleTestTimer);
+				}
+				return;
+			}
+			// Open ground: the first heading (every 30 degrees) with nothing in a 40 m lane ahead of a spot 12 m away.
+			FCollisionObjectQueryParams Obstacles(ECC_WorldStatic);
+			Obstacles.AddObjectTypesToQuery(ECC_WorldDynamic);
+			Obstacles.AddObjectTypesToQuery(ECC_PhysicsBody);
+			Obstacles.AddObjectTypesToQuery(ECC_Vehicle);
+			Obstacles.AddObjectTypesToQuery(ECC_Pawn);
+			FCollisionQueryParams IgnoreCharacter(SCENE_QUERY_STAT(LIVehicleTest), false, Character);
+			auto GroundAt = [World](FVector Point)
+			{
+				FHitResult Hit;
+				if (World->LineTraceSingleByObjectType(Hit, Point + FVector(0.f, 0.f, 3000.f), Point - FVector(0.f, 0.f, 3000.f),
+					FCollisionObjectQueryParams(ECC_WorldStatic)))
+				{
+					Point.Z = Hit.ImpactPoint.Z;
+				}
+				return Point;
+			};
+			FRotator Facing(0.f, Character->GetActorRotation().Yaw, 0.f);
+			FVector Location = GroundAt(Character->GetActorLocation() + Facing.Vector() * 900.f);
+			for (int32 Try = 0; Try < 12; ++Try)
+			{
+				const FRotator Heading(0.f, Character->GetActorRotation().Yaw + 30.f * Try, 0.f);
+				const FVector Start = GroundAt(Character->GetActorLocation() + Heading.Vector() * 1200.f);
+				const FVector End = GroundAt(Start + Heading.Vector() * 4000.f);
+				const FCollisionShape Lane = FCollisionShape::MakeBox(FVector(10.f, 350.f, 150.f));
+				const bool bBlocked = World->SweepTestByObjectType(Start + FVector(0.f, 0.f, 250.f), End + FVector(0.f, 0.f, 250.f),
+					Heading.Quaternion(), Obstacles, Lane, IgnoreCharacter);
+				if (!bBlocked && FMath::Abs(End.Z - Start.Z) < 600.f)
+				{
+					Facing = Heading;
+					Location = Start;
+					break;
+				}
+			}
+			Location.Z += 150.f;
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+			ALIVehicle* Vehicle = World->SpawnActor<ALIVehicle>(State->Classes[State->Index], Location, Facing, Params);
+			if (!Vehicle || !Vehicle->EnterVehicle(Character))
+			{
+				UE_LOG(LogLostIsland, Warning, TEXT("LIVehicleTest: could not spawn or enter %s."), *State->Classes[State->Index]->GetName());
+				if (Vehicle)
+				{
+					Vehicle->Destroy();
+				}
+				State->PhaseStart = Now;
+				return;
+			}
+			State->Vehicle = Vehicle;
+			Vehicle->DevSetInput(0.f, 0.f);
+			UE_LOG(LogLostIsland, Log, TEXT("LIVehicleTest: parked  %s"), *Vehicle->DevDescribeModelWheels());
+			State->Phase = 1;
+			State->PhaseStart = Now;
+			return;
+		}
+
+		ALIVehicle* Vehicle = State->Vehicle.Get();
+		if (!Vehicle)
+		{
+			State->Phase = 0;
+			State->PhaseStart = Now;
+			return;
+		}
+		if (State->Phase == 1)
+		{
+			if (InPhase > 1.0 && InPhase < 1.6)
+			{
+				Vehicle->DevSetInput(1.f, 0.f); // pull away straight
+			}
+			else if (InPhase > 3.0 && InPhase < 3.6)
+			{
+				Vehicle->DevSetInput(0.7f, -1.f); // then turn left
+			}
+			if (InPhase >= 5.0)
+			{
+				UE_LOG(LogLostIsland, Log, TEXT("LIVehicleTest: left    %s"), *Vehicle->DevDescribeModelWheels());
+				Shot(TEXT("left"));
+				Vehicle->DevSetInput(0.7f, 1.f);
+				State->Phase = 2;
+				State->PhaseStart = Now;
+			}
+			return;
+		}
+		if (State->Phase == 2 && InPhase >= 3.0)
+		{
+			UE_LOG(LogLostIsland, Log, TEXT("LIVehicleTest: right  %s"), *Vehicle->DevDescribeModelWheels());
+			Shot(TEXT("right"));
+			Vehicle->DevSetInput(0.f, 0.f);
+			State->Phase = 3;
+			State->PhaseStart = Now;
+			return;
+		}
+		if (State->Phase == 3 && InPhase >= 0.5)
+		{
+			Finish();
+			State->Phase = 0;
+			State->PhaseStart = Now;
+		}
+	}), 0.25f, true, 1.f);
 #endif
 }
 

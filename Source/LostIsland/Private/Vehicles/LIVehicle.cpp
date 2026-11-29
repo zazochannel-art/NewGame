@@ -1225,6 +1225,38 @@ void ALIVehicle::UpdateModelWheels()
 	}
 }
 
+FString ALIVehicle::DevDescribeModelWheels() const
+{
+	FString Out = FString::Printf(TEXT("%s body=%s speed=%.1fkm/h steer=%.1f wheels=%d:"), *GetClass()->GetName(),
+		ModelComponent ? *GetNameSafe(ModelComponent->GetStaticMesh()) : TEXT("none"), GetSpeedKmh(), SmoothedSteer, ModelWheels.Num());
+	// The axle's heading in chassis space (the mesh's rotation with the model turn taken off): 0 = straight ahead.
+	const FQuat InverseTurn = ModelTurn.Inverse();
+	auto SteerYawOf = [&InverseTurn](const UStaticMeshComponent* Component)
+	{
+		const FVector Axle = (Component->GetRelativeTransform().GetRotation() * InverseTurn).RotateVector(FVector::RightVector);
+		return static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-Axle.X, Axle.Y)));
+	};
+	for (int32 Index = 0; Index < ModelWheels.Num() && Index < ModelWheelComponents.Num(); ++Index)
+	{
+		const UStaticMeshComponent* Component = ModelWheelComponents[Index];
+		if (!Component)
+		{
+			continue;
+		}
+		const FModelWheel& ModelWheel = ModelWheels[Index];
+		const bool bValid = Wheels.IsValidIndex(ModelWheel.WheelIndex);
+		const FVector Location = Component->GetRelativeLocation();
+		Out += FString::Printf(TEXT(" [%s->phys%d %s spin=%.0f yaw=%.1f at=(%.0f,%.0f,%.0f)%s]"),
+			*GetNameSafe(Component->GetStaticMesh()), ModelWheel.WheelIndex,
+			bValid && Wheels[ModelWheel.WheelIndex].bSteers ? TEXT("steers") : TEXT("fixed"),
+			bValid ? Wheels[ModelWheel.WheelIndex].SpinAngle * ModelWheel.SpinScale : 0.f,
+			SteerYawOf(Component),
+			ModelWheel.RestCenter.X, ModelWheel.RestCenter.Y, ModelWheel.RestCenter.Z,
+			Component->IsVisible() ? TEXT("") : TEXT(" HIDDEN"));
+	}
+	return Out;
+}
+
 void ALIVehicle::UseModelParts(const FString& Name, int32 NumWheels)
 {
 	ModelMeshFallback = ModelMesh;
