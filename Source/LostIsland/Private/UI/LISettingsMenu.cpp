@@ -4,6 +4,7 @@
 
 #include "Core/LIPlayerController.h"
 #include "UI/LIGameSettings.h"
+#include "UI/LILocalization.h"
 
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -99,6 +100,16 @@ void ULISettingsMenu::ChangeValue(int32 Direction)
 
 	switch (Selected)
 	{
+	case ERow::Language:
+	{
+		const FLILocalization& Loc = FLILocalization::Get();
+		const int32 Num = FMath::Max(1, Loc.GetNumLanguages());
+		const int32 Current = FMath::Max(0, Loc.FindLanguage(Game.Language));
+		Game.Language = Loc.GetLanguageCode(((Current + Direction) % Num + Num) % Num);
+		Game.Apply();
+		Game.Save();
+		break;
+	}
 	case ERow::Quality:
 		if (User)
 		{
@@ -212,6 +223,10 @@ FText ULISettingsMenu::GetRowLabel(ERow Row) const
 	switch (Row)
 	{
 	case ERow::Resume:           return LOCTEXT("Resume", "Resume");
+	case ERow::Language:
+		// Keep the English word next to the translation, so the row is easy to find in any language.
+		return FLILocalization::Get().GetCurrentLanguage() == TEXT("en") ? LOCTEXT("Language", "Language")
+			: FText::Format(LOCTEXT("LanguageWithEnglish", "{0} (Language)"), LOCTEXT("Language", "Language"));
 	case ERow::Quality:          return LOCTEXT("Quality", "Graphics quality");
 	case ERow::WindowMode:       return LOCTEXT("WindowMode", "Display mode");
 	case ERow::Resolution:       return LOCTEXT("Resolution", "Resolution");
@@ -236,6 +251,11 @@ FText ULISettingsMenu::GetRowValue(ERow Row) const
 
 	switch (Row)
 	{
+	case ERow::Language:
+	{
+		const FLILocalization& Loc = FLILocalization::Get();
+		return FText::FromString(Loc.GetLanguageName(FMath::Max(0, Loc.FindLanguage(Game.Language))));
+	}
 	case ERow::Quality:
 	{
 		const int32 Level = User ? User->GetOverallScalabilityLevel() : -1;
@@ -252,7 +272,8 @@ FText ULISettingsMenu::GetRowValue(ERow Row) const
 	{
 		const FIntPoint Res = User ? User->GetScreenResolution() : FIntPoint::ZeroValue;
 		const bool bDesktop = User && User->GetFullscreenMode() == EWindowMode::WindowedFullscreen;
-		return FText::FromString(FString::Printf(TEXT("%d x %d%s"), Res.X, Res.Y, bDesktop ? TEXT("  (borderless uses the desktop size)") : TEXT("")));
+		const FString Size = FString::Printf(TEXT("%d x %d"), Res.X, Res.Y);
+		return bDesktop ? FText::Format(LOCTEXT("ResolutionDesktop", "{0}  (borderless uses the desktop size)"), FText::FromString(Size)) : FText::FromString(Size);
 	}
 	case ERow::VSync:
 		return OnOff(User && User->IsVSyncEnabled());
@@ -336,7 +357,8 @@ void ULISettingsMenu::Draw(AHUD* HUD, UCanvas* Canvas)
 	{
 		return;
 	}
-	UFont* TitleFont = GEngine ? GEngine->GetLargeFont() : nullptr;
+	float TitleScale = 1.4f;
+	UFont* TitleFont = FLILocalization::GetTitleFont(TitleScale);
 	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
 	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
 
@@ -363,8 +385,8 @@ void ULISettingsMenu::Draw(AHUD* HUD, UCanvas* Canvas)
 
 	const FString Title = LOCTEXT("Title", "MENU").ToString();
 	float TW = 0.f, TH = 0.f;
-	HUD->GetTextSize(Title, TW, TH, TitleFont, 1.4f);
-	HUD->DrawText(Title, Text, PanelX + (PanelW - TW) * 0.5f, PanelY + 18.f, TitleFont, 1.4f);
+	HUD->GetTextSize(Title, TW, TH, TitleFont, TitleScale);
+	HUD->DrawText(Title, Text, PanelX + (PanelW - TW) * 0.5f, PanelY + 18.f, TitleFont, TitleScale);
 
 	float Y = PanelY + 80.f;
 	const float LabelX = PanelX + 40.f;

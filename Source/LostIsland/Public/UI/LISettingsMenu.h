@@ -14,7 +14,7 @@ class UCanvas;
  * ULISettingsMenu
  *
  * The in-game menu (Esc, P or the gamepad View/Back button), drawn on the canvas HUD like the rest of the UI:
- * Resume, graphics (quality preset, window mode, resolution, VSync, frame limit, render scale),
+ * Resume, language, graphics (quality preset, window mode, resolution, VSync, frame limit, render scale),
  * controls (mouse sensitivity, invert Y, field of view), FPS counter, Save game, Quit.
  *
  * Owned by the local ALIPlayerController, which feeds it the keys (Up/Down/W/S to pick a row, Left/Right/A/D to
@@ -30,6 +30,7 @@ public:
 	enum class ERow : uint8
 	{
 		Resume,
+		Language,
 		Quality,
 		WindowMode,
 		Resolution,

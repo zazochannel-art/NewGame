@@ -34,6 +34,8 @@ protected:
 	void DrawVehicleHUD(const class ALIVehicle* Vehicle);
 	void DrawSurvivalBars(const class ALICharacter* Character);
 	void DrawBar(float X, float Y, float Percent, const FLinearColor& Color, const FString& Label);
+	/** Width of the label column in front of the survival bars (measured each frame from the translated labels). */
+	float BarLabelWidth = 70.f;
 	void DrawInventoryPanel(const class ALICharacter* Character);
 	void DrawHotbar(const class ALICharacter* Character);
 	void DrawInventoryNotices(const class ALICharacter* Character);

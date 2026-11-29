@@ -14,6 +14,7 @@
 #include "Core/LIGameState.h"
 #include "Vehicles/LIVehicle.h"
 #include "UI/LIGameSettings.h"
+#include "UI/LILocalization.h"
 #include "UI/LISettingsMenu.h"
 #include "Misc/App.h"
 #include "Engine/Canvas.h"
@@ -21,6 +22,15 @@
 #include "Engine/Font.h"
 
 #define LOCTEXT_NAMESPACE "LIHUD"
+
+namespace
+{
+	/** A plain integer for FText::Format (no thousands separator, like the old printf). */
+	FText LIInt(int32 Value)
+	{
+		return FText::FromString(FString::FromInt(Value));
+	}
+}
 
 void ALIHUD::DrawHUD()
 {
@@ -84,14 +94,15 @@ void ALIHUD::DrawGameHUD()
 	if (const ALIGameState* EndState = GetWorld() ? GetWorld()->GetGameState<ALIGameState>() : nullptr; EndState && EndState->HasEscaped())
 	{
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
-		UFont* BigFont = GEngine ? GEngine->GetLargeFont() : nullptr;
+		float TitleScale = 2.f;
+		UFont* BigFont = FLILocalization::GetTitleFont(TitleScale);
 		UFont* SubFont = GEngine ? GEngine->GetMediumFont() : nullptr;
 		const FString Title = LOCTEXT("Escaped", "YOU ESCAPED THE ISLAND").ToString();
 		const FString Sub = FText::Format(LOCTEXT("EscapedSub", "Rescued on day {0}. A new island awaits..."), FText::AsNumber(EndState->GetEscapeDay())).ToString();
 		float TW = 0.f, TH = 0.f, SW = 0.f, SH = 0.f;
-		GetTextSize(Title, TW, TH, BigFont, 2.f);
+		GetTextSize(Title, TW, TH, BigFont, TitleScale);
 		GetTextSize(Sub, SW, SH, SubFont, 1.f);
-		DrawText(Title, StaminaColor, CenterX - TW * 0.5f, CenterY - TH, BigFont, 2.f);
+		DrawText(Title, StaminaColor, CenterX - TW * 0.5f, CenterY - TH, BigFont, TitleScale);
 		DrawText(Sub, PromptColor, CenterX - SW * 0.5f, CenterY + 10.f, SubFont, 1.f);
 		return;
 	}
@@ -117,21 +128,22 @@ void ALIHUD::DrawGameHUD()
 		const float Hours = GameState->GetTimeOfDayHours();
 		const int32 H = FMath::FloorToInt(Hours);
 		const int32 Min = FMath::FloorToInt((Hours - H) * 60.f);
-		const FString Clock = FString::Printf(TEXT("Day %d   %02d:%02d   %s"), GameState->GetDayNumber(), H, Min,
-			GameState->IsNight() ? TEXT("Night") : TEXT("Day"));
+		const FString Clock = FText::Format(LOCTEXT("Clock", "Day {0}   {1}   {2}"), LIInt(GameState->GetDayNumber()),
+			FText::FromString(FString::Printf(TEXT("%02d:%02d"), H, Min)),
+			GameState->IsNight() ? LOCTEXT("ClockNight", "Night") : LOCTEXT("ClockDay", "Day")).ToString();
 		const float Rain = GameState->GetRainAmount();
-		const FString Weather = Rain > 0.6f ? TEXT("   Heavy rain (crops grow faster, roads slippery)")
-			: Rain > 0.15f ? TEXT("   Rain (crops grow faster)") : TEXT("");
+		const FString Weather = Rain > 0.6f ? TEXT("   ") + LOCTEXT("HeavyRain", "Heavy rain (crops grow faster, roads slippery)").ToString()
+			: Rain > 0.15f ? TEXT("   ") + LOCTEXT("Rain", "Rain (crops grow faster)").ToString() : FString();
 		DrawText(Clock + Weather, PromptColor, 24.f, 20.f, GEngine ? GEngine->GetMediumFont() : nullptr, 1.f);
 		if (GameState->IsFarmEconomyEnabled())
 		{
-			FString Farm = FString::Printf(TEXT("Coins: %d      Grain: %d kg"), FMath::Max(GameState->GetMoney(), 0), GameState->GetGrainKg());
+			FString Farm = FText::Format(LOCTEXT("FarmMoney", "Coins: {0}      Grain: {1} kg"), LIInt(FMath::Max(GameState->GetMoney(), 0)), LIInt(GameState->GetGrainKg())).ToString();
 			if (GameState->GetGrainPriceMultiplier() > 1.001f)
 			{
-				Farm += FString::Printf(TEXT("  (barn: +%d%% price)"), FMath::RoundToInt((GameState->GetGrainPriceMultiplier() - 1.f) * 100.f));
+				Farm += TEXT("  ") + FText::Format(LOCTEXT("BarnBonus", "(barn: +{0}% price)"), LIInt(FMath::RoundToInt((GameState->GetGrainPriceMultiplier() - 1.f) * 100.f))).ToString();
 			}
 			// Today's grain market: price per 100 kg and the forecast for tomorrow.
-			Farm += FString::Printf(TEXT("      Grain price: %d / 100 kg (%s)"), GameState->GetGrainValue(100), *GameState->GetMarketTrendText().ToString());
+			Farm += TEXT("      ") + FText::Format(LOCTEXT("GrainPrice", "Grain price: {0} / 100 kg ({1})"), LIInt(GameState->GetGrainValue(100)), GameState->GetMarketTrendText()).ToString();
 			DrawText(Farm, FLinearColor(1.f, 0.85f, 0.35f, 1.f), 24.f, 46.f, GEngine ? GEngine->GetMediumFont() : nullptr, 1.f);
 		}
 	}
@@ -178,10 +190,11 @@ void ALIHUD::DrawGameHUD()
 	if (Character->IsDead())
 	{
 		const FString Text = LOCTEXT("YouDied", "YOU DIED").ToString();
-		UFont* Font = GEngine ? GEngine->GetLargeFont() : nullptr;
+		float TitleScale = 2.f;
+		UFont* Font = FLILocalization::GetTitleFont(TitleScale);
 		float W = 0.f, H = 0.f;
-		GetTextSize(Text, W, H, Font, 2.f);
-		DrawText(Text, HealthColor, CenterX - W * 0.5f, CenterY - H * 0.5f, Font, 2.f);
+		GetTextSize(Text, W, H, Font, TitleScale);
+		DrawText(Text, HealthColor, CenterX - W * 0.5f, CenterY - H * 0.5f, Font, TitleScale);
 		const FString SubText = LOCTEXT("Respawning", "Respawning... your items stay where you fell").ToString();
 		UFont* SmallFont = GEngine ? GEngine->GetMediumFont() : nullptr;
 		float SubW = 0.f, SubH = 0.f;
@@ -206,7 +219,7 @@ void ALIHUD::DrawGameHUD()
 		if (!Placeable.IsNone())
 		{
 			const ULIItemRegistrySubsystem* Registry = ULIItemRegistrySubsystem::Get(this);
-			const FString Hint = FString::Printf(TEXT("[G] Place %s"), *(Registry ? Registry->GetDisplayName(Placeable).ToString() : Placeable.ToString()));
+			const FString Hint = FText::Format(LOCTEXT("PlaceHint", "[G] Place {0}"), Registry ? Registry->GetDisplayName(Placeable) : FText::FromName(Placeable)).ToString();
 			UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
 			float W = 0.f, H = 0.f;
 			GetTextSize(Hint, W, H, Font, 1.f);
@@ -221,8 +234,8 @@ void ALIHUD::DrawGameHUD()
 		if (!Best.IsNone())
 		{
 			const ULIItemRegistrySubsystem* Registry = ULIItemRegistrySubsystem::Get(this);
-			const FString Name = Registry ? Registry->GetDisplayName(Best).ToString() : Best.ToString();
-			const FString Hint = FString::Printf(TEXT("[F] Use %s (x%d)"), *Name, Inventory->GetItemCount(Best));
+			const FText Name = Registry ? Registry->GetDisplayName(Best) : FText::FromName(Best);
+			const FString Hint = FText::Format(LOCTEXT("UseHint", "[F] Use {0} (x{1})"), Name, LIInt(Inventory->GetItemCount(Best))).ToString();
 			UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
 			float W = 0.f, H = 0.f;
 			GetTextSize(Hint, W, H, Font, 1.f);
@@ -245,7 +258,7 @@ void ALIHUD::DrawVehicleHUD(const ALIVehicle* Vehicle)
 	const float Bottom = Canvas->ClipY - 40.f;
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), Right - 190.f, Bottom - 110.f, 190.f, 110.f);
 	DrawText(Speed, FLinearColor::White, Right - 70.f - SW, Bottom - 100.f, BigFont, 2.f);
-	DrawText(TEXT("km/h"), PromptColor, Right - 62.f, Bottom - 52.f, Font, 1.f);
+	DrawText(LOCTEXT("Kmh", "km/h").ToString(), PromptColor, Right - 62.f, Bottom - 52.f, Font, 1.f);
 	const FString Name = Vehicle->GetDisplayName().ToString();
 	DrawText(Name, PromptColor, Right - 180.f, Bottom - 24.f, Font, 1.f);
 
@@ -258,7 +271,8 @@ void ALIHUD::DrawVehicleHUD(const ALIVehicle* Vehicle)
 		const float GaugeTop = Bottom - 134.f;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), Right - 190.f, GaugeTop, 190.f, 20.f);
 		DrawRect(Gauge, Right - 140.f, GaugeTop + 5.f, 132.f * Fraction, 10.f);
-		const FString FuelLabel = Fraction <= 0.f ? TEXT("EMPTY") : FString::Printf(TEXT("%d L"), FMath::RoundToInt(Vehicle->GetFuel()));
+		const FString FuelLabel = Fraction <= 0.f ? LOCTEXT("FuelEmpty", "EMPTY").ToString()
+			: FText::Format(LOCTEXT("FuelLitres", "{0} L"), LIInt(FMath::RoundToInt(Vehicle->GetFuel()))).ToString();
 		DrawText(FuelLabel, Fraction < 0.15f ? Gauge : PromptColor, Right - 186.f, GaugeTop + 3.f, Font, 1.f);
 	}
 
@@ -272,7 +286,7 @@ void ALIHUD::DrawVehicleHUD(const ALIVehicle* Vehicle)
 	}
 	if (Vehicle->HasToolModes() && !Vehicle->IsTippedOver())
 	{
-		Help += FString::Printf(TEXT("    [T] Tool: %s"), *Vehicle->GetToolModeName().ToString());
+		Help += TEXT("    ") + FText::Format(LOCTEXT("ToolMode", "[T] Tool: {0}"), Vehicle->GetToolModeName()).ToString();
 	}
 	const FString Status = Vehicle->GetStatusText().ToString();
 	if (!Status.IsEmpty())
@@ -315,27 +329,42 @@ void ALIHUD::DrawSurvivalBars(const ALICharacter* Character)
 	const float Spacing = BarSize.Y + 10.f;
 	float Y = Canvas->ClipY - 24.f - Spacing * 4.f;
 
+	const FString AirLabel = LOCTEXT("BarAir", "AIR").ToString();
+	const FString HealthLabel = LOCTEXT("BarHealth", "HP").ToString();
+	const FString FoodLabel = LOCTEXT("BarFood", "FOOD").ToString();
+	const FString WaterLabel = LOCTEXT("BarWater", "WATER").ToString();
+	const FString StaminaLabel = LOCTEXT("BarStamina", "STAMINA").ToString();
+
+	// Bars start after the widest label (translated labels can be longer than the English ones).
+	BarLabelWidth = 70.f;
+	for (const FString* Label : { &AirLabel, &HealthLabel, &FoodLabel, &WaterLabel, &StaminaLabel })
+	{
+		float LW = 0.f, LH = 0.f;
+		GetTextSize(*Label, LW, LH, GEngine ? GEngine->GetSmallFont() : nullptr, 1.f);
+		BarLabelWidth = FMath::Max(BarLabelWidth, LW + 10.f);
+	}
+
 	// Breath only shows while it is being used (under water) or refilling.
 	const float BreathPercent = Survival->GetBreathPercent();
 	if (BreathPercent < 0.999f)
 	{
-		DrawBar(X, Y - Spacing, BreathPercent, BreathPercent > 0.f ? ThirstColor : HealthColor, TEXT("AIR"));
+		DrawBar(X, Y - Spacing, BreathPercent, BreathPercent > 0.f ? ThirstColor : HealthColor, AirLabel);
 	}
 
-	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Health), HealthColor, TEXT("HP"));
+	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Health), HealthColor, HealthLabel);
 	Y += Spacing;
-	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Hunger), HungerColor, TEXT("FOOD"));
+	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Hunger), HungerColor, FoodLabel);
 	Y += Spacing;
-	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Thirst), ThirstColor, TEXT("WATER"));
+	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Thirst), ThirstColor, WaterLabel);
 	Y += Spacing;
 	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Stamina),
-		Survival->IsExhausted() ? ExhaustedColor : StaminaColor, TEXT("STAMINA"));
+		Survival->IsExhausted() ? ExhaustedColor : StaminaColor, StaminaLabel);
 }
 
 void ALIHUD::DrawBar(float X, float Y, float Percent, const FLinearColor& Color, const FString& Label)
 {
 	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
-	const float LabelWidth = 70.f;
+	const float LabelWidth = BarLabelWidth;
 
 	DrawText(Label, FLinearColor::White, X, Y - 1.f, Font, 1.f);
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), X + LabelWidth, Y, BarSize.X, BarSize.Y);
@@ -433,7 +462,7 @@ void ALIHUD::DrawCraftingPanel(const ALICharacter* Character, float X, float Y, 
 	const float Height = FMath::Max(PanelHeight, 40.f + NumRows * RowHeight + 30.f); // grow to fit every recipe
 
 	DrawRect(FLinearColor(0.05f, 0.04f, 0.03f, 0.85f), X, Y, Width, Height);
-	DrawText(NumPages > 1 ? FString::Printf(TEXT("CRAFTING  %d/%d  [Q] next page"), Page + 1, NumPages) : LOCTEXT("CraftingTitle", "CRAFTING").ToString(), PromptColor, X + Padding, Y + 8.f, MediumFont, 1.f);
+	DrawText(NumPages > 1 ? FText::Format(LOCTEXT("CraftingTitlePages", "CRAFTING  {0}/{1}  [Q] next page"), LIInt(Page + 1), LIInt(NumPages)).ToString() : LOCTEXT("CraftingTitle", "CRAFTING").ToString(), PromptColor, X + Padding, Y + 8.f, MediumFont, 1.f);
 
 	const TArray<TObjectPtr<ULIRecipeDefinition>>& Recipes = Registry->GetRecipes();
 	float RowY = Y + 40.f;
@@ -449,7 +478,9 @@ void ALIHUD::DrawCraftingPanel(const ALICharacter* Character, float X, float Y, 
 		const FString Name = !Recipe->DisplayName.IsEmpty()
 			? Recipe->DisplayName.ToString()
 			: Registry->GetDisplayName(Recipe->Output.ItemId).ToString();
-		DrawText(FString::Printf(TEXT("[%d] %s%s"), (Index - FirstRecipe + 1) % 10, *Name, Recipe->bRequiresFire ? TEXT("  (at a fire)") : (Recipe->bRequiresWater ? TEXT("  (at a spring)") : TEXT(""))), bCanCraft ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f, 1.f),
+		const FString Station = Recipe->bRequiresFire ? TEXT("  ") + LOCTEXT("AtFire", "(at a fire)").ToString()
+			: Recipe->bRequiresWater ? TEXT("  ") + LOCTEXT("AtSpring", "(at a spring)").ToString() : FString();
+		DrawText(FString::Printf(TEXT("[%d] %s%s"), (Index - FirstRecipe + 1) % 10, *Name, *Station), bCanCraft ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f, 1.f),
 			X + Padding, RowY, SmallFont, 1.f);
 
 		// Ingredients: "3/3 Wood  1/2 Stone" (red when missing).
