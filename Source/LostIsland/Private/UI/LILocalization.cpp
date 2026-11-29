@@ -176,7 +176,7 @@ void FLILocalization::SetLanguage(const FString& Code)
 		}
 		const FString& Source = Row.Texts[0];
 		const bool bHasTranslation = Row.Texts.IsValidIndex(LanguageIndex) && !Row.Texts[LanguageIndex].IsEmpty();
-		Resource.AddEntry(FTextId(FTextKey(*Row.Namespace), FTextKey(*Row.Key)), FString(Source),
+		Resource.AddEntry(FTextKey(*Row.Namespace), FTextKey(*Row.Key), Source,
 			FString(bHasTranslation ? Row.Texts[LanguageIndex] : Source), 0);
 	}
 	FTextLocalizationManager::Get().UpdateFromLocalizationResource(Resource);
