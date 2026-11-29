@@ -776,7 +776,7 @@ void ALIPlayerController::ServerDebugGoToBoar_Implementation()
 #endif
 }
 
-void ALIPlayerController::LIVehicleTest(int32 bQuitWhenDone)
+void ALIPlayerController::LIVehicleTest(int32 bQuitWhenDone, const FString& Only)
 {
 #if !UE_BUILD_SHIPPING
 	if (!HasAuthority())
@@ -795,10 +795,15 @@ void ALIPlayerController::LIVehicleTest(int32 bQuitWhenDone)
 		TWeakObjectPtr<ALIVehicle> Vehicle;
 		TWeakObjectPtr<ALICharacter> Character;
 		bool bQuit = false;
+		bool bLoggedStraight = false;
 	};
 	TSharedRef<FState> State = MakeShared<FState>();
 	State->Classes = { ALITractor::StaticClass(), ALIPickupTruck::StaticClass(), ALIBulldozer::StaticClass(),
 		ALIBuggy::StaticClass(), ALIOffroader::StaticClass() };
+	if (!Only.IsEmpty()) // LIVehicleTest 1 Bulldozer: just the vehicles whose class name contains it
+	{
+		State->Classes.RemoveAll([&Only](const TSubclassOf<ALIVehicle>& Class) { return !Class->GetName().Contains(Only); });
+	}
 	State->bQuit = bQuitWhenDone != 0;
 	State->Character = ALIVehicle::GetCharacterFromPawn(GetPawn());
 	State->PhaseStart = GetWorld()->GetTimeSeconds();
@@ -907,6 +912,7 @@ void ALIPlayerController::LIVehicleTest(int32 bQuitWhenDone)
 				return;
 			}
 			State->Vehicle = Vehicle;
+			State->bLoggedStraight = false;
 			Vehicle->DevSetInput(0.f, 0.f);
 			UE_LOG(LogLostIsland, Log, TEXT("LIVehicleTest: parked  %s"), *Vehicle->DevDescribeModelWheels());
 			State->Phase = 1;
@@ -929,13 +935,18 @@ void ALIPlayerController::LIVehicleTest(int32 bQuitWhenDone)
 			}
 			else if (InPhase > 3.0 && InPhase < 3.6)
 			{
-				Vehicle->DevSetInput(0.7f, -1.f); // then turn left
+				if (!State->bLoggedStraight)
+				{
+					State->bLoggedStraight = true;
+					UE_LOG(LogLostIsland, Log, TEXT("LIVehicleTest: straight %s"), *Vehicle->DevDescribeModelWheels());
+				}
+				Vehicle->DevSetInput(1.f, -1.f); // then full lock left, full throttle
 			}
 			if (InPhase >= 5.0)
 			{
 				UE_LOG(LogLostIsland, Log, TEXT("LIVehicleTest: left    %s"), *Vehicle->DevDescribeModelWheels());
 				Shot(TEXT("left"));
-				Vehicle->DevSetInput(0.7f, 1.f);
+				Vehicle->DevSetInput(1.f, 1.f);
 				State->Phase = 2;
 				State->PhaseStart = Now;
 			}

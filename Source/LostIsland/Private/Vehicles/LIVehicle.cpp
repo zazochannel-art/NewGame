@@ -1227,8 +1227,14 @@ void ALIVehicle::UpdateModelWheels()
 
 FString ALIVehicle::DevDescribeModelWheels() const
 {
-	FString Out = FString::Printf(TEXT("%s body=%s speed=%.1fkm/h steer=%.1f wheels=%d:"), *GetClass()->GetName(),
-		ModelComponent ? *GetNameSafe(ModelComponent->GetStaticMesh()) : TEXT("none"), GetSpeedKmh(), SmoothedSteer, ModelWheels.Num());
+	FString Out = FString::Printf(TEXT("%s body=%s speed=%.1fkm/h steer=%.1f mass=%.0f/%.0f throttle=%.2f"), *GetClass()->GetName(),
+		ModelComponent ? *GetNameSafe(ModelComponent->GetStaticMesh()) : TEXT("none"), GetSpeedKmh(), SmoothedSteer,
+		Chassis ? Chassis->GetMass() : 0.f, Mass, ThrottleInput);
+	for (const FLIVehicleWheel& Wheel : Wheels)
+	{
+		Out += FString::Printf(TEXT(" {%s c=%.2f n=%.0f}"), Wheel.bGrounded ? TEXT("G") : TEXT("air"), Wheel.Compression, Wheel.NormalForce);
+	}
+	Out += FString::Printf(TEXT(" wheels=%d:"), ModelWheels.Num());
 	// The axle's heading in chassis space (the mesh's rotation with the model turn taken off): 0 = straight ahead.
 	const FQuat InverseTurn = ModelTurn.Inverse();
 	auto SteerYawOf = [&InverseTurn](const UStaticMeshComponent* Component)
@@ -1605,7 +1611,7 @@ ALIBulldozer::ALIBulldozer()
 	Acceleration = 2.f;
 	BrakeDeceleration = 8.f;
 	CoastDeceleration = 3.f;
-	MaxSteerAngle = 45.f;
+	MaxSteerAngle = 30.f;
 	HighSpeedSteerFactor = 0.9f;
 	TyreGrip = 1.8f;
 	AntiRoll = 1.2f;
