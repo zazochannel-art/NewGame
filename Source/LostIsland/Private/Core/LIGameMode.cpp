@@ -556,12 +556,27 @@ AActor* ALIGameMode::SpawnOnGround(TSubclassOf<AActor> Class, const FVector& Loc
 	}
 
 	FVector SpawnLocation = Location;
+	// Callers pass island-space spots at height 0, but the valley floor lies 4-9 m up (it rolls with the seed):
+	// start the trace above the generated terrain, not above the given point, or it starts underground, misses, and
+	// the silo, pump, dealers, depots and plots end up buried below the yard.
+	float TraceTop = Location.Z + 500.f;
+	float TerrainZ = Location.Z;
+	if (Island)
+	{
+		const FVector Local = Island->GetActorTransform().InverseTransformPosition(Location);
+		TerrainZ = Island->GetActorTransform().TransformPosition(FVector(Local.X, Local.Y, Island->GetHeightAt(FVector2D(Local.X, Local.Y)))).Z;
+		TraceTop = FMath::Max(TraceTop, TerrainZ + 500.f);
+	}
 	FHitResult Hit;
 	// Object-type query so pawns and other dynamic actors never count as "ground".
 	const FCollisionObjectQueryParams GroundObjects(ECC_WorldStatic);
-	if (World->LineTraceSingleByObjectType(Hit, Location + FVector(0.f, 0.f, 500.f), Location - FVector(0.f, 0.f, 2000.f), GroundObjects))
+	if (World->LineTraceSingleByObjectType(Hit, FVector(Location.X, Location.Y, TraceTop), FVector(Location.X, Location.Y, FMath::Min(Location.Z, TerrainZ) - 2000.f), GroundObjects))
 	{
 		SpawnLocation.Z = Hit.ImpactPoint.Z + GroundOffset;
+	}
+	else if (Island)
+	{
+		SpawnLocation.Z = TerrainZ + GroundOffset; // no collision there (yet): the terrain's own height
 	}
 
 	const FTransform SpawnTransform(Rotation, SpawnLocation);
@@ -651,6 +666,13 @@ void ALIGameMode::HandlePlayerDeath(ALICharacter* DeadCharacter)
 	if (!DeadCharacter)
 	{
 		return;
+	}
+
+	// Died at the wheel (starved, froze): out of the seat first, so the loot lands beside the vehicle instead of
+	// inside its body, and the controller is back on the character for the respawn below.
+	if (ALIVehicle* Vehicle = Cast<ALIVehicle>(DeadCharacter->GetSeatedVehicle()))
+	{
+		Vehicle->ExitVehicle();
 	}
 
 	// Everything the survivor carried stays where they fell.

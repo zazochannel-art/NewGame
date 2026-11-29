@@ -288,16 +288,25 @@ void ALIHUD::DrawVehicleHUD(const ALIVehicle* Vehicle)
 	{
 		Help += TEXT("    ") + FText::Format(LOCTEXT("ToolMode", "[T] Tool: {0}"), Vehicle->GetToolModeName()).ToString();
 	}
+	// Both lines sit between the survival bars (left) and the speedometer (right); a line that is too long there
+	// (the tractor's, in the longer languages) is shrunk instead of running over them.
+	const float BandLeft = 380.f;
+	const float BandRight = FMath::Max(BandLeft + 200.f, Canvas->ClipX - 250.f);
+	auto DrawBandLine = [this, Font, BandLeft, BandRight](const FString& Line, const FLinearColor& Color, float Y)
+	{
+		float LW = 0.f, LH = 0.f;
+		GetTextSize(Line, LW, LH, Font, 1.f);
+		const float Room = BandRight - BandLeft;
+		const float Scale = LW > Room && LW > 0.f ? FMath::Max(0.6f, Room / LW) : 1.f;
+		const float Center = LW * Scale <= Canvas->ClipX - 2.f * BandLeft ? Canvas->ClipX * 0.5f : (BandLeft + BandRight) * 0.5f;
+		DrawText(Line, Color, Center - LW * Scale * 0.5f, Y + LH * (1.f - Scale) * 0.5f, Font, Scale);
+	};
 	const FString Status = Vehicle->GetStatusText().ToString();
 	if (!Status.IsEmpty())
 	{
-		float StW = 0.f, StH = 0.f;
-		GetTextSize(Status, StW, StH, Font, 1.f);
-		DrawText(Status, StaminaColor, (Canvas->ClipX - StW) * 0.5f, Canvas->ClipY - 72.f, Font, 1.f);
+		DrawBandLine(Status, StaminaColor, Canvas->ClipY - 72.f);
 	}
-	float HW = 0.f, HH = 0.f;
-	GetTextSize(Help, HW, HH, Font, 1.f);
-	DrawText(Help, Vehicle->IsTippedOver() ? StaminaColor : PromptColor, (Canvas->ClipX - HW) * 0.5f, Canvas->ClipY - 48.f, Font, 1.f);
+	DrawBandLine(Help, Vehicle->IsTippedOver() ? StaminaColor : PromptColor, Canvas->ClipY - 48.f);
 }
 
 void ALIHUD::DrawInteractionPrompt(const ALICharacter* Character, float CenterX, float CenterY)

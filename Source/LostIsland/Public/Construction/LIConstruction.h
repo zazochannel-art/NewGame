@@ -123,6 +123,9 @@ public:
 	/** Whether a truck tipping at WorldPoint is close enough to unload here. */
 	bool IsInDeliveryRange(const FVector& WorldPoint) const;
 
+	/** Half the plot's footprint (local X along the doors, Y across). */
+	FVector GetHalfSize() const;
+
 	/** Server: one truck load tipped here. False if the site does not need that material now. */
 	bool DeliverLoad(ELIBuildMaterial Material);
 
@@ -168,7 +171,6 @@ private:
 	/** 0..1 completion of a stage. */
 	float GetStageFraction(int32 Stage) const;
 
-	FVector GetHalfSize() const;
 	float GetWallHeight() const;
 	float GetRoofHeight() const;
 	float GetDoorWidth() const;

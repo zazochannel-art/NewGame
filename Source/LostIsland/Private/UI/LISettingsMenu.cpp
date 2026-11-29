@@ -435,10 +435,13 @@ void ULISettingsMenu::Draw(AHUD* HUD, UCanvas* Canvas)
 			const FString Value = GetRowValue(Row).ToString();
 			float VW = 0.f, VH = 0.f;
 			HUD->GetTextSize(Value, VW, VH, Font, 1.f);
+			// Long values (the borderless note, longer in some languages) shrink to fit between the arrows.
+			const float Room = ValueW - 48.f;
+			const float ValueScale = VW > Room && VW > 0.f ? FMath::Max(0.6f, Room / VW) : 1.f;
 			const float Center = ValueX + ValueW * 0.5f;
 			HUD->DrawText(TEXT("<"), bSelected ? Accent : Dim, ValueX, Y + 5.f, Font, 1.f);
 			HUD->DrawText(TEXT(">"), bSelected ? Accent : Dim, ValueX + ValueW - 12.f, Y + 5.f, Font, 1.f);
-			HUD->DrawText(Value, Text, Center - VW * 0.5f, Y + 5.f, Font, 1.f);
+			HUD->DrawText(Value, Text, Center - VW * ValueScale * 0.5f, Y + 5.f + VH * (1.f - ValueScale) * 0.5f, Font, ValueScale);
 			// Arrow hit boxes sit on top of the row box (higher priority).
 			HUD->AddHitBox(FVector2D(ValueX - 10.f, Y), FVector2D(44.f, RowHeight - 4.f), FName(*(RowName + TEXT("_L"))), true, 1);
 			HUD->AddHitBox(FVector2D(ValueX + ValueW - 34.f, Y), FVector2D(44.f, RowHeight - 4.f), FName(*(RowName + TEXT("_R"))), true, 1);

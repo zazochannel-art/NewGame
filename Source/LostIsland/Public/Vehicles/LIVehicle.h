@@ -122,6 +122,10 @@ public:
 		bHandbrake = false;
 	}
 
+	/** Dev checks (LIGameTest): the Q and T keys as if the driver pressed them (server). */
+	void DevToggleTool() { if (HasTool()) { ToggleTool(); } }
+	void DevCycleTool() { if (HasToolModes()) { CycleTool(); } }
+
 	/** Dev check: speed, steer and one entry per imported wheel mesh (physics wheel it follows, spin, steer yaw). */
 	FString DevDescribeModelWheels() const;
 
