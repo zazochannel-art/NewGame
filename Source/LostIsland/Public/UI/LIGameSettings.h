@@ -8,7 +8,7 @@
  * FLIGameSettings
  *
  * The player's own (per machine) gameplay settings that the engine's UGameUserSettings does not cover:
- * mouse sensitivity, invert Y, field of view, render scale and the FPS counter.
+ * language, mouse sensitivity, invert Y, field of view, render scale and the FPS counter.
  * Stored in GameUserSettings.ini, section [LostIsland.Settings]; loaded on first use.
  * Graphics (quality, window mode, resolution, VSync, frame limit) live in UGameUserSettings.
  */
@@ -27,13 +27,16 @@ struct LOSTISLAND_API FLIGameSettings
 
 	bool bShowFps = false;
 
+	/** Game language code ("en", "ro", "ru", ...; see FLILocalization). The first start picks the system language. */
+	FString Language = TEXT("en");
+
 	/** The shared instance (loads from the ini the first time). */
 	static FLIGameSettings& Get();
 
 	/** Write to GameUserSettings.ini. */
 	void Save() const;
 
-	/** Push the settings that live in console variables (render scale) to the engine. */
+	/** Push the settings that live outside this struct (render scale console variable, language) to the engine. */
 	void Apply() const;
 
 private:
