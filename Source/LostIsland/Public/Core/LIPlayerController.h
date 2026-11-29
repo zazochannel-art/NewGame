@@ -172,11 +172,22 @@ public:
 	UFUNCTION(Exec)
 	void LIScreenshotTour(int32 bQuitWhenDone);
 
+	/**
+	 * Wheel check (standalone/listen server only): spawns each imported-model vehicle in front of you, drives it
+	 * turning left then right, logs every wheel mesh (spin, steer, which physics wheel it follows) as
+	 * "LIVehicleTest:" lines and saves screenshots. -ExecCmds="LIVehicleTest 1" quits when done;
+	 * a second word keeps only the vehicles whose class name contains it ("LIVehicleTest 1 Bulldozer").
+	 */
+	UFUNCTION(Exec)
+	void LIVehicleTest(int32 bQuitWhenDone, const FString& Only);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
 
 private:
+	FTimerHandle VehicleTestTimer;
+
 	UFUNCTION(Server, Reliable)
 	void ServerDebugSetStat(const FString& StatName, float Value);
 

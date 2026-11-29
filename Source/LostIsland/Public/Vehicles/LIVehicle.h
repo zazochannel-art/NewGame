@@ -114,6 +114,17 @@ public:
 	/** Server: the driver gets out. Returns false if there was nobody driving. */
 	bool ExitVehicle();
 
+	/** Dev check (LIVehicleTest): drive with this input as if the driver held the keys (server). */
+	void DevSetInput(float InThrottle, float InSteer)
+	{
+		ThrottleInput = FMath::Clamp(InThrottle, -1.f, 1.f);
+		SteerInput = FMath::Clamp(InSteer, -1.f, 1.f);
+		bHandbrake = false;
+	}
+
+	/** Dev check: speed, steer and one entry per imported wheel mesh (physics wheel it follows, spin, steer yaw). */
+	FString DevDescribeModelWheels() const;
+
 	/** The character behind a pawn: the pawn itself, or the driver of a vehicle. */
 	static ALICharacter* GetCharacterFromPawn(APawn* Pawn);
 
@@ -391,6 +402,24 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
 	bool bModelHasWheels = true;
 
+	/**
+	 * The model's wheels as separate meshes, in the same coordinates as ModelMesh (Tools/VehicleModels/split_wheels.py).
+	 * Each one spins, steers and follows the suspension of the nearest physics wheel, around its own axle.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
+	TArray<FSoftObjectPath> ModelWheelMeshes;
+
+	/** Used (without moving wheels) when ModelMesh is missing, e.g. the parts were not imported yet. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
+	FSoftObjectPath ModelMeshFallback;
+
+	/** Point ModelMesh and ModelWheelMeshes at the split parts in /Game/Vehicles/<Name>/Parts (keeps the merged ModelMesh as fallback). */
+	void UseModelParts(const FString& Name, int32 NumWheels);
+
+	/** The imported wheels, once they loaded (same order as ModelWheels). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> ModelWheelComponents;
+
 	/** The imported model, once it loaded. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> ModelComponent;
@@ -522,6 +551,21 @@ private:
 	void UpdateCamera(float DeltaSeconds);
 	void BuildVisuals();
 	void ApplyImportedModel();
+	void UpdateModelWheels();
+
+	/** Per imported wheel: which physics wheel drives it and where its axle sits (chassis space, at rest). */
+	struct FModelWheel
+	{
+		int32 WheelIndex = INDEX_NONE;
+		FVector RestCenter = FVector::ZeroVector;
+		/** Axle centre in the turned, scaled model (before the model's own offset). */
+		FVector LocalCenter = FVector::ZeroVector;
+		/** Physics wheel radius / model wheel radius, so the tread rolls at ground speed. */
+		float SpinScale = 1.f;
+	};
+	TArray<FModelWheel> ModelWheels;
+	FQuat ModelTurn = FQuat::Identity;
+	float ModelScale = 1.f;
 
 	UPROPERTY(Replicated)
 	TObjectPtr<ALICharacter> Driver;

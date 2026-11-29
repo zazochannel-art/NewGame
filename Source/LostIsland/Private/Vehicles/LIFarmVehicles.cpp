@@ -77,6 +77,7 @@ ALITractor::ALITractor()
 	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/Tractor/tractor/StaticMeshes/SM_Tractor.SM_Tractor"));
 	ModelYaw = -90.f;
 	ModelLength = 420.f;
+	UseModelParts(TEXT("Tractor"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
 
 	ImplementMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("ImplementMesh"));
 	ImplementMesh->SetupAttachment(Chassis);

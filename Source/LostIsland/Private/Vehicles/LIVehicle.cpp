@@ -1198,6 +1198,81 @@ void ALIVehicle::UpdateWheelVisuals(float DeltaSeconds)
 			Wheel.MountPoint - FVector(0.f, 0.f, Drop),
 			FRotator(-Wheel.SpinAngle, Wheel.bSteers ? SmoothedSteer : 0.f, 0.f));
 	}
+	UpdateModelWheels();
+}
+
+void ALIVehicle::UpdateModelWheels()
+{
+	for (int32 Index = 0; Index < ModelWheels.Num() && Index < ModelWheelComponents.Num(); ++Index)
+	{
+		UStaticMeshComponent* Component = ModelWheelComponents[Index];
+		if (!Component)
+		{
+			continue;
+		}
+		const FModelWheel& ModelWheel = ModelWheels[Index];
+		FVector Axle = ModelWheel.RestCenter;
+		FRotator Spin = FRotator::ZeroRotator;
+		if (Wheels.IsValidIndex(ModelWheel.WheelIndex))
+		{
+			const FLIVehicleWheel& Wheel = Wheels[ModelWheel.WheelIndex];
+			Axle.Z += (Wheel.Compression - RestCompression) * SuspensionLength; // suspension travel from rest
+			Spin = FRotator(-Wheel.SpinAngle * ModelWheel.SpinScale, Wheel.bSteers ? SmoothedSteer : 0.f, 0.f);
+		}
+		// Turn the mesh about its own axle: model turn first, then spin and steer, then place the axle.
+		const FQuat SpinQuat = Spin.Quaternion();
+		Component->SetRelativeTransform(FTransform(SpinQuat * ModelTurn, Axle - SpinQuat.RotateVector(ModelWheel.LocalCenter), FVector(ModelScale)));
+	}
+}
+
+FString ALIVehicle::DevDescribeModelWheels() const
+{
+	FString Out = FString::Printf(TEXT("%s body=%s speed=%.1fkm/h steer=%.1f mass=%.0f/%.0f throttle=%.2f"), *GetClass()->GetName(),
+		ModelComponent ? *GetNameSafe(ModelComponent->GetStaticMesh()) : TEXT("none"), GetSpeedKmh(), SmoothedSteer,
+		Chassis ? Chassis->GetMass() : 0.f, Mass, ThrottleInput);
+	for (const FLIVehicleWheel& Wheel : Wheels)
+	{
+		Out += FString::Printf(TEXT(" {%s c=%.2f n=%.0f}"), Wheel.bGrounded ? TEXT("G") : TEXT("air"), Wheel.Compression, Wheel.NormalForce);
+	}
+	Out += FString::Printf(TEXT(" wheels=%d:"), ModelWheels.Num());
+	// The axle's heading in chassis space (the mesh's rotation with the model turn taken off): 0 = straight ahead.
+	const FQuat InverseTurn = ModelTurn.Inverse();
+	auto SteerYawOf = [&InverseTurn](const UStaticMeshComponent* Component)
+	{
+		const FVector Axle = (Component->GetRelativeTransform().GetRotation() * InverseTurn).RotateVector(FVector::RightVector);
+		return static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-Axle.X, Axle.Y)));
+	};
+	for (int32 Index = 0; Index < ModelWheels.Num() && Index < ModelWheelComponents.Num(); ++Index)
+	{
+		const UStaticMeshComponent* Component = ModelWheelComponents[Index];
+		if (!Component)
+		{
+			continue;
+		}
+		const FModelWheel& ModelWheel = ModelWheels[Index];
+		const bool bValid = Wheels.IsValidIndex(ModelWheel.WheelIndex);
+		const FVector Location = Component->GetRelativeLocation();
+		Out += FString::Printf(TEXT(" [%s->phys%d %s spin=%.0f yaw=%.1f at=(%.0f,%.0f,%.0f)%s]"),
+			*GetNameSafe(Component->GetStaticMesh()), ModelWheel.WheelIndex,
+			bValid && Wheels[ModelWheel.WheelIndex].bSteers ? TEXT("steers") : TEXT("fixed"),
+			bValid ? Wheels[ModelWheel.WheelIndex].SpinAngle * ModelWheel.SpinScale : 0.f,
+			SteerYawOf(Component),
+			ModelWheel.RestCenter.X, ModelWheel.RestCenter.Y, ModelWheel.RestCenter.Z,
+			Component->IsVisible() ? TEXT("") : TEXT(" HIDDEN"));
+	}
+	return Out;
+}
+
+void ALIVehicle::UseModelParts(const FString& Name, int32 NumWheels)
+{
+	ModelMeshFallback = ModelMesh;
+	const FString Folder = FString::Printf(TEXT("/Game/Vehicles/%s/Parts/"), *Name);
+	ModelMesh = FSoftObjectPath(FString::Printf(TEXT("%sSM_%s_Body.SM_%s_Body"), *Folder, *Name, *Name));
+	ModelWheelMeshes.Reset();
+	for (int32 Index = 0; Index < NumWheels; ++Index)
+	{
+		ModelWheelMeshes.Add(FSoftObjectPath(FString::Printf(TEXT("%sSM_%s_Wheel%d.SM_%s_Wheel%d"), *Folder, *Name, Index, *Name, Index)));
+	}
 }
 
 void ALIVehicle::UpdateCamera(float DeltaSeconds)
@@ -1261,6 +1336,21 @@ float ALIVehicle::GetRestGroundZ() const
 void ALIVehicle::ApplyImportedModel()
 {
 	UStaticMesh* Model = ULIVisualAssets::LoadOptional<UStaticMesh>(ModelMesh);
+	TArray<UStaticMesh*> WheelModels;
+	if (Model)
+	{
+		for (const FSoftObjectPath& Path : ModelWheelMeshes)
+		{
+			if (UStaticMesh* WheelModel = ULIVisualAssets::LoadOptional<UStaticMesh>(Path))
+			{
+				WheelModels.Add(WheelModel);
+			}
+		}
+	}
+	else
+	{
+		Model = ULIVisualAssets::LoadOptional<UStaticMesh>(ModelMeshFallback); // merged model, wheels fixed to the body
+	}
 	if (!Model)
 	{
 		return;
@@ -1277,7 +1367,11 @@ void ALIVehicle::ApplyImportedModel()
 
 	// Fit: turn the front to +X, scale to the length, centre it and stand it on the wheels' ground line.
 	const FRotator Turn(0.f, ModelYaw, 0.f);
-	const FBox Bounds = Model->GetBoundingBox().TransformBy(FTransform(Turn));
+	FBox Bounds = Model->GetBoundingBox().TransformBy(FTransform(Turn));
+	for (const UStaticMesh* WheelModel : WheelModels)
+	{
+		Bounds += WheelModel->GetBoundingBox().TransformBy(FTransform(Turn)); // fit the whole vehicle, wheels included
+	}
 	const float Length = FMath::Max(Bounds.GetSize().X, 1.f);
 	const float Scale = (ModelLength > 0.f ? ModelLength : BoxExtent.X * 2.f) / Length;
 	const FVector Center = Bounds.GetCenter();
@@ -1286,9 +1380,59 @@ void ALIVehicle::ApplyImportedModel()
 		ModelOffset.Y - Center.Y * Scale,
 		GetRestGroundZ() + ModelOffset.Z - Bounds.Min.Z * Scale);
 	ModelComponent->SetRelativeTransform(FTransform(Turn, Location, FVector(Scale)));
+	ModelTurn = Turn.Quaternion();
+	ModelScale = Scale;
+
+	// Separate wheels: each follows the nearest physics wheel on the same side.
+	ModelWheels.Reset();
+	for (int32 Index = 0; Index < WheelModels.Num(); ++Index)
+	{
+		if (!ModelWheelComponents.IsValidIndex(Index) || !ModelWheelComponents[Index])
+		{
+			UStaticMeshComponent* WheelComponent = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("ImportedWheel%d"), Index));
+			WheelComponent->SetupAttachment(Chassis);
+			WheelComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			WheelComponent->SetCanEverAffectNavigation(false);
+			WheelComponent->RegisterComponent();
+			ModelWheelComponents.SetNum(FMath::Max(ModelWheelComponents.Num(), Index + 1));
+			ModelWheelComponents[Index] = WheelComponent;
+		}
+		ModelWheelComponents[Index]->SetStaticMesh(WheelModels[Index]);
+
+		const FBox WheelBounds = WheelModels[Index]->GetBoundingBox().TransformBy(FTransform(Turn));
+		FModelWheel& ModelWheel = ModelWheels.AddDefaulted_GetRef();
+		ModelWheel.LocalCenter = WheelBounds.GetCenter() * Scale;
+		ModelWheel.RestCenter = Location + ModelWheel.LocalCenter;
+		const float ModelRadius = static_cast<float>(0.5 * FMath::Max(WheelBounds.GetSize().X, WheelBounds.GetSize().Z) * Scale);
+
+		double BestDistance = TNumericLimits<double>::Max();
+		for (int32 WheelIndex = 0; WheelIndex < Wheels.Num(); ++WheelIndex)
+		{
+			const FVector Mount = Wheels[WheelIndex].MountPoint;
+			const bool bSameSide = (Mount.Y >= 0.f) == (ModelWheel.RestCenter.Y >= 0.f);
+			const double Distance = FVector::DistSquared2D(Mount, ModelWheel.RestCenter) + (bSameSide ? 0.0 : 1.e8);
+			if (Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				ModelWheel.WheelIndex = WheelIndex;
+			}
+		}
+		if (Wheels.IsValidIndex(ModelWheel.WheelIndex) && ModelRadius > 1.f)
+		{
+			ModelWheel.SpinScale = Wheels[ModelWheel.WheelIndex].Radius / ModelRadius;
+		}
+	}
+	for (int32 Index = WheelModels.Num(); Index < ModelWheelComponents.Num(); ++Index)
+	{
+		if (ModelWheelComponents[Index])
+		{
+			ModelWheelComponents[Index]->SetVisibility(false); // more wheel components than wheels now
+		}
+	}
+	UpdateModelWheels();
 
 	BodyMesh->SetVisibility(false);
-	if (bModelHasWheels)
+	if (bModelHasWheels || WheelModels.Num() > 0)
 	{
 		for (FLIVehicleWheel& Wheel : Wheels)
 		{
@@ -1352,6 +1496,7 @@ ALIPickupTruck::ALIPickupTruck()
 	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/Pickup/pickup/StaticMeshes/SM_Pickup.SM_Pickup"));
 	ModelYaw = -90.f;
 	ModelLength = 490.f;
+	UseModelParts(TEXT("Pickup"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
 
 	auto MakeWheel = [](const FVector& Mount, bool bFront)
 	{
@@ -1466,7 +1611,7 @@ ALIBulldozer::ALIBulldozer()
 	Acceleration = 2.f;
 	BrakeDeceleration = 8.f;
 	CoastDeceleration = 3.f;
-	MaxSteerAngle = 45.f;
+	MaxSteerAngle = 30.f;
 	HighSpeedSteerFactor = 0.9f;
 	TyreGrip = 1.8f;
 	AntiRoll = 1.2f;
@@ -1486,6 +1631,7 @@ ALIBulldozer::ALIBulldozer()
 	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/Bulldozer/bulldozer/StaticMeshes/SM_Bulldozer.SM_Bulldozer"));
 	ModelYaw = -90.f;
 	ModelLength = 520.f;
+	UseModelParts(TEXT("Bulldozer"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
 
 	// Hidden road wheels under the tracks (ground line at -100).
 	Wheels =
@@ -1530,6 +1676,7 @@ ALIBuggy::ALIBuggy()
 	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/Buggy/buggy/StaticMeshes/SM_Buggy.SM_Buggy"));
 	ModelYaw = 180.f; // the model's nose points along -X
 	ModelLength = 360.f;
+	UseModelParts(TEXT("Buggy"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
 
 	// Ground line at -73.
 	Wheels =
@@ -1566,6 +1713,7 @@ ALIOffroader::ALIOffroader()
 	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/SUV/suv/StaticMeshes/SM_SUV.SM_SUV"));
 	ModelYaw = -90.f;
 	ModelLength = 470.f;
+	UseModelParts(TEXT("SUV"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
 
 	// Ground line at -95.
 	Wheels =
