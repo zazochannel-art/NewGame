@@ -130,6 +130,8 @@ void ALIHUD::DrawGameHUD()
 			{
 				Farm += FString::Printf(TEXT("  (barn: +%d%% price)"), FMath::RoundToInt((GameState->GetGrainPriceMultiplier() - 1.f) * 100.f));
 			}
+			// Today's grain market: price per 100 kg and the forecast for tomorrow.
+			Farm += FString::Printf(TEXT("      Grain price: %d / 100 kg (%s)"), GameState->GetGrainValue(100), *GameState->GetMarketTrendText().ToString());
 			DrawText(Farm, FLinearColor(1.f, 0.85f, 0.35f, 1.f), 24.f, 46.f, GEngine ? GEngine->GetMediumFont() : nullptr, 1.f);
 		}
 	}

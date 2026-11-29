@@ -7,6 +7,7 @@
 #include "LostIsland.h"
 #include "Save/LISaveSubsystem.h"
 #include "EngineUtils.h"
+#include "Math/RandomStream.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -206,6 +207,36 @@ void ALIGameState::SetEscaped()
 // ---------------------------------------------------------------------------
 // Farm economy
 // ---------------------------------------------------------------------------
+
+float ALIGameState::GetMarketMultiplierForDay(int32 Day)
+{
+	// A slow swell over a few days plus a daily wobble: some days are clearly worth waiting for.
+	FRandomStream Random(Day * 7919 + 1237);
+	const float Swell = FMath::Sin(static_cast<float>(Day) * 0.9f + 0.6f) * 0.2f;
+	const float Wobble = Random.FRandRange(-0.14f, 0.14f);
+	return FMath::Clamp(1.f + Swell + Wobble, 0.65f, 1.4f);
+}
+
+int32 ALIGameState::GetGrainValue(int32 Kg) const
+{
+	return FMath::FloorToInt(Kg * GrainPricePerKg * GrainPriceMultiplier * GetMarketMultiplier());
+}
+
+FText ALIGameState::GetMarketTrendText() const
+{
+	const int32 Day = GetDayNumber();
+	const float Today = GetMarketMultiplierForDay(Day);
+	const float Tomorrow = GetMarketMultiplierForDay(Day + 1);
+	if (Tomorrow > Today * 1.05f)
+	{
+		return NSLOCTEXT("LIGameState", "MarketRising", "rising tomorrow");
+	}
+	if (Tomorrow < Today * 0.95f)
+	{
+		return NSLOCTEXT("LIGameState", "MarketFalling", "falling tomorrow");
+	}
+	return NSLOCTEXT("LIGameState", "MarketSteady", "steady tomorrow");
+}
 
 void ALIGameState::AddGrain(int32 Kg)
 {

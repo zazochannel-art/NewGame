@@ -77,8 +77,20 @@ public:
 	/** Server: harvested grain goes into the farm's store. */
 	void AddGrain(int32 Kg);
 
-	/** Server: coins for Kg of grain at the current price. */
-	int32 GetGrainValue(int32 Kg) const { return FMath::FloorToInt(Kg * GrainPricePerKg * GrainPriceMultiplier); }
+	/** Coins for Kg of grain at today's price (base price x barn bonus x market). Same on every machine. */
+	int32 GetGrainValue(int32 Kg) const;
+
+	/**
+	 * The grain market: a factor (about 0.65 .. 1.4) on the grain price that changes every in-game day.
+	 * It is worked out from the day number alone, so it needs no replication and saves restore it for free.
+	 */
+	static float GetMarketMultiplierForDay(int32 Day);
+
+	UFUNCTION(BlueprintPure, Category = "LostIsland|Farm")
+	float GetMarketMultiplier() const { return GetMarketMultiplierForDay(GetDayNumber()); }
+
+	/** "rising tomorrow" / "falling tomorrow" / "steady" (the farm radio's forecast, always right). */
+	FText GetMarketTrendText() const;
 
 	/** Server: price multiplier from farm buildings (a finished barn). */
 	void SetGrainPriceMultiplier(float Multiplier) { GrainPriceMultiplier = FMath::Max(Multiplier, 0.f); }

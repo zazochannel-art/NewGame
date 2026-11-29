@@ -32,6 +32,7 @@ namespace
 	const FLinearColor SproutColor(0.36f, 0.70f, 0.20f);
 	const FLinearColor GrowingColor(0.30f, 0.60f, 0.16f);
 	const FLinearColor RipeColor(0.90f, 0.72f, 0.28f);
+	const FLinearColor WitheredColor(0.50f, 0.42f, 0.30f);
 
 	bool IsCrop(ELIFieldCell State)
 	{
@@ -70,11 +71,13 @@ ALIFarmField::ALIFarmField()
 	SproutPlants = MakePlants(TEXT("SproutPlants"));
 	GrowingPlants = MakePlants(TEXT("GrowingPlants"));
 	RipePlants = MakePlants(TEXT("RipePlants"));
+	WitheredPlants = MakePlants(TEXT("WitheredPlants"));
 	if (ConeShape.Succeeded())
 	{
 		SproutPlants->SetStaticMesh(ConeShape.Object);
 		GrowingPlants->SetStaticMesh(ConeShape.Object);
 		RipePlants->SetStaticMesh(ConeShape.Object);
+		WitheredPlants->SetStaticMesh(ConeShape.Object);
 	}
 	GrowingPlants->SetCastShadow(true);
 	RipePlants->SetCastShadow(true);
@@ -107,6 +110,7 @@ void ALIFarmField::BeginPlay()
 	SproutPlants->SetMaterial(0, LIGetTintedMaterial(SproutColor));
 	GrowingPlants->SetMaterial(0, LIGetTintedMaterial(GrowingColor));
 	RipePlants->SetMaterial(0, LIGetTintedMaterial(RipeColor));
+	WitheredPlants->SetMaterial(0, LIGetTintedMaterial(WitheredColor));
 
 	if (HasAuthority())
 	{
@@ -169,50 +173,82 @@ void ALIFarmField::SetCell(int32 Index, ELIFieldCell State)
 	}
 }
 
-int32 ALIFarmField::ApplyTool(const FVector& WorldPoint, ELIFarmTool Tool)
+bool ALIFarmField::WouldWork(const FVector& WorldPoint, ELIFarmTool Tool) const
 {
-	if (!HasAuthority())
+	const int32 Index = CellIndexAt(WorldPoint);
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+	const ELIFieldCell State = static_cast<ELIFieldCell>(Cells[Index]);
+	switch (Tool)
+	{
+	case ELIFarmTool::Plough:    return State != ELIFieldCell::Plowed;
+	case ELIFarmTool::Seeder:    return State == ELIFieldCell::Plowed;
+	case ELIFarmTool::Harvester: return State == ELIFieldCell::Ripe || State == ELIFieldCell::Withered;
+	default:                     return false;
+	}
+}
+
+int32 ALIFarmField::ApplyTool(const FVector& WorldPoint, ELIFarmTool Tool, bool* bOutWorked)
+{
+	if (bOutWorked)
+	{
+		*bOutWorked = false;
+	}
+	if (!HasAuthority() || !WouldWork(WorldPoint, Tool))
 	{
 		return 0;
 	}
 	const int32 Index = CellIndexAt(WorldPoint);
-	if (Index == INDEX_NONE)
+	if (!Growth.IsValidIndex(Index))
 	{
 		return 0;
 	}
+	if (bOutWorked)
+	{
+		*bOutWorked = true;
+	}
 
 	const ELIFieldCell State = static_cast<ELIFieldCell>(Cells[Index]);
+	Growth[Index] = 0.f;
 	switch (Tool)
 	{
 	case ELIFarmTool::Plough:
 		// Ploughing turns everything under (grass, stubble, even a crop) into fresh furrows.
-		if (State != ELIFieldCell::Plowed)
-		{
-			SetCell(Index, ELIFieldCell::Plowed);
-			Growth[Index] = 0.f;
-		}
+		SetCell(Index, ELIFieldCell::Plowed);
 		return 0;
 
 	case ELIFarmTool::Seeder:
-		if (State == ELIFieldCell::Plowed)
-		{
-			SetCell(Index, ELIFieldCell::Sown);
-			Growth[Index] = 0.f;
-		}
+		SetCell(Index, ELIFieldCell::Sown);
 		return 0;
 
 	case ELIFarmTool::Harvester:
-		if (State == ELIFieldCell::Ripe)
-		{
-			SetCell(Index, ELIFieldCell::Stubble);
-			Growth[Index] = 0.f;
-			return YieldPerCell;
-		}
-		return 0;
+		SetCell(Index, ELIFieldCell::Stubble);
+		return State == ELIFieldCell::Withered
+			? FMath::Max(1, FMath::RoundToInt(YieldPerCell * WitheredYieldFraction))
+			: YieldPerCell;
 
 	default:
 		return 0;
 	}
+}
+
+void ALIFarmField::DebugRipenAll()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	for (int32 Index = 0; Index < Cells.Num() && Index < Growth.Num(); ++Index)
+	{
+		if (IsCrop(static_cast<ELIFieldCell>(Cells[Index])))
+		{
+			Growth[Index] = 1.f;
+			SetCell(Index, ELIFieldCell::Ripe);
+		}
+	}
+	ForceNetUpdate();
 }
 
 void ALIFarmField::UpdateGrowth()
@@ -220,10 +256,23 @@ void ALIFarmField::UpdateGrowth()
 	// Rain waters the crops: they grow faster during a shower.
 	const ALIGameState* GameState = GetWorld() ? GetWorld()->GetGameState<ALIGameState>() : nullptr;
 	const float RainBoost = GameState ? 1.f + GameState->RainGrowthBonus * GameState->GetRainAmount() : 1.f;
-	const float Step = RainBoost / FMath::Max(1.f, GrowthSeconds);
-	for (int32 Index = 0; Index < Cells.Num(); ++Index)
+	const float BaseStep = 1.f / FMath::Max(1.f, GrowthSeconds);
+	const float Step = RainBoost * BaseStep;
+	const float WitherAt = 1.f + RipeHoldSeconds / FMath::Max(1.f, GrowthSeconds);
+	for (int32 Index = 0; Index < Cells.Num() && Index < Growth.Num(); ++Index)
 	{
-		if (!IsCrop(static_cast<ELIFieldCell>(Cells[Index])))
+		const ELIFieldCell State = static_cast<ELIFieldCell>(Cells[Index]);
+		if (State == ELIFieldCell::Ripe)
+		{
+			// Ripe wheat waits for the harvester, but not forever (rain does not speed this up).
+			Growth[Index] = FMath::Max(1.f, Growth[Index]) + BaseStep;
+			if (Growth[Index] >= WitherAt)
+			{
+				SetCell(Index, ELIFieldCell::Withered);
+			}
+			continue;
+		}
+		if (!IsCrop(State))
 		{
 			continue;
 		}
@@ -248,8 +297,12 @@ FText ALIFarmField::GetStatusText() const
 	const int32 Total = FMath::Max(1, Cells.Num());
 	auto Percent = [Total](int32 Count) { return FText::AsNumber(FMath::RoundToInt(100.f * Count / Total)); };
 	const int32 Growing = CountCells(ELIFieldCell::Sown) + CountCells(ELIFieldCell::Sprout) + CountCells(ELIFieldCell::Growing);
-	return FText::Format(LOCTEXT("Status", "Field {0}:  ploughed {1}%   growing {2}%   ripe {3}%"),
+	const int32 Withered = CountCells(ELIFieldCell::Withered);
+	const FText Base = FText::Format(LOCTEXT("Status", "Field {0}:  ploughed {1}%   growing {2}%   ripe {3}%"),
 		FText::AsNumber(FieldIndex + 1), Percent(CountCells(ELIFieldCell::Plowed)), Percent(Growing), Percent(CountCells(ELIFieldCell::Ripe)));
+	return Withered > 0
+		? FText::Format(LOCTEXT("StatusWithered", "{0}   withered {1}% (harvest soon!)"), Base, Percent(Withered))
+		: Base;
 }
 
 void ALIFarmField::RestoreState(const TArray<uint8>& InCells, const TArray<float>& InGrowth)
@@ -283,6 +336,7 @@ void ALIFarmField::RebuildVisuals()
 	TArray<FTransform> Sprouts;
 	TArray<FTransform> Growing;
 	TArray<FTransform> Ripe;
+	TArray<FTransform> Withered;
 	const float Half = CellSize * 0.5f;
 
 	for (int32 Y = 0; Y < CellsY; ++Y)
@@ -301,7 +355,7 @@ void ALIFarmField::RebuildVisuals()
 			}
 			const FVector Center = CellCenterLocal(X, Y);
 
-			if (State == ELIFieldCell::Stubble)
+			if (State == ELIFieldCell::Stubble || State == ELIFieldCell::Withered)
 			{
 				Soil.AddBox(FTransform(Center + FVector(0.f, 0.f, 2.f)), FVector(Half, Half, 3.f), StubbleColor);
 			}
@@ -324,8 +378,10 @@ void ALIFarmField::RebuildVisuals()
 			case ELIFieldCell::Sprout:  Target = &Sprouts; Height = 18.f; Radius = 5.f; break;
 			case ELIFieldCell::Growing: Target = &Growing; Height = 55.f; Radius = 8.f; break;
 			case ELIFieldCell::Ripe:    Target = &Ripe;    Height = 95.f; Radius = 9.f; break;
+			case ELIFieldCell::Withered: Target = &Withered; Height = 70.f; Radius = 8.f; break;
 			default: break;
 			}
+			const float MaxLean = State == ELIFieldCell::Withered ? 24.f : 6.f; // dry stalks bend over
 			if (!Target)
 			{
 				continue;
@@ -338,7 +394,7 @@ void ALIFarmField::RebuildVisuals()
 					const float H = Height * Random.FRandRange(0.8f, 1.15f);
 					const FVector Location = Center + FVector((Plant + 0.5f) / 4.f * CellSize - Half + Random.FRandRange(-8.f, 8.f),
 						Row * CellSize + Random.FRandRange(-6.f, 6.f), 8.f + H * 0.5f);
-					const FRotator Lean(Random.FRandRange(-6.f, 6.f), Random.FRandRange(0.f, 360.f), Random.FRandRange(-6.f, 6.f));
+					const FRotator Lean(Random.FRandRange(-MaxLean, MaxLean), Random.FRandRange(0.f, 360.f), Random.FRandRange(-MaxLean, MaxLean));
 					// Engine cone: 100 cm tall, 50 cm radius, pivot in the middle.
 					Target->Add(FTransform(Lean, Location, FVector(Radius / 50.f, Radius / 50.f, H / 100.f)));
 				}
@@ -359,9 +415,11 @@ void ALIFarmField::RebuildVisuals()
 	SproutPlants->ClearInstances();
 	GrowingPlants->ClearInstances();
 	RipePlants->ClearInstances();
+	WitheredPlants->ClearInstances();
 	SproutPlants->AddInstances(Sprouts, false);
 	GrowingPlants->AddInstances(Growing, false);
 	RipePlants->AddInstances(Ripe, false);
+	WitheredPlants->AddInstances(Withered, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -440,14 +498,18 @@ FText ALIGrainSilo::GetInteractionPrompt_Implementation(APawn* InstigatorPawn) c
 	{
 		return FText::GetEmpty();
 	}
-	const ALIGrainTrailer* Trailer = FindLoadedTrailer(this, SiloTrailerRadius);
-	const int32 Kg = GameState->GetGrainKg() + (Trailer ? Trailer->GetGrainKg() : 0);
+	if (const ALIGrainTrailer* Trailer = FindLoadedTrailer(this, SiloTrailerRadius))
+	{
+		return FText::Format(LOCTEXT("Unload", "Unload {0} kg grain into the silo"), FText::AsNumber(Trailer->GetGrainKg()));
+	}
+	const int32 Kg = GameState->GetGrainKg();
 	if (Kg <= 0)
 	{
-		return LOCTEXT("SiloEmpty", "Grain silo: bring the grain trailer here to sell a harvest");
+		return LOCTEXT("SiloEmpty", "Grain silo: bring the grain trailer here to unload a harvest");
 	}
-	return FText::Format(LOCTEXT("SellGrain", "Unload and sell {0} kg grain (+{1} coins)"),
-		FText::AsNumber(Kg), FText::AsNumber(GameState->GetGrainValue(Kg)));
+	return FText::Format(LOCTEXT("SellGrain", "Sell {0} kg grain for {1} coins  (today {2} coins / 100 kg, {3})"),
+		FText::AsNumber(Kg), FText::AsNumber(GameState->GetGrainValue(Kg)), FText::AsNumber(GameState->GetGrainValue(100)),
+		GameState->GetMarketTrendText());
 }
 
 void ALIGrainSilo::Interact_Implementation(APawn* InstigatorPawn)
@@ -457,12 +519,23 @@ void ALIGrainSilo::Interact_Implementation(APawn* InstigatorPawn)
 	{
 		return;
 	}
+	ALIPlayerController* PC = InstigatorPawn ? Cast<ALIPlayerController>(InstigatorPawn->GetController()) : nullptr;
+
+	// First press: the trailer goes into the silo. The grain keeps there (and is saved) until it is sold.
 	if (ALIGrainTrailer* Trailer = FindLoadedTrailer(this, SiloTrailerRadius))
 	{
-		GameState->AddGrain(Trailer->EmptyGrain());
+		const int32 Unloaded = Trailer->EmptyGrain();
+		GameState->AddGrain(Unloaded);
+		if (PC)
+		{
+			PC->ClientShowMessage(FText::Format(LOCTEXT("Unloaded", "Unloaded {0} kg. Silo: {1} kg. Press E again to sell at today's price, or wait for a better day."),
+				FText::AsNumber(Unloaded), FText::AsNumber(GameState->GetGrainKg())));
+		}
+		return;
 	}
+
 	const int32 Earned = GameState->SellGrain();
-	if (ALIPlayerController* PC = InstigatorPawn ? Cast<ALIPlayerController>(InstigatorPawn->GetController()) : nullptr)
+	if (PC)
 	{
 		PC->ClientShowMessage(Earned > 0
 			? FText::Format(LOCTEXT("Sold", "Sold grain: +{0} coins"), FText::AsNumber(Earned))
