@@ -57,6 +57,9 @@ public:
 	/** Valley only: material depots and the staked-out building plots (barn, farmhouse). Clears old ones. */
 	void SpawnConstruction();
 
+	/** Valley only: loose physics props around the yard (hay bales, crates, barrels, cones, pallets). Clears old ones. */
+	void SpawnYardProps();
+
 	/** Server: rebuild the island with a new seed (0 = random) and move all players to the new beach spawn. */
 	UFUNCTION(BlueprintCallable, Category = "LostIsland|Island")
 	void RegenerateIsland(int32 NewSeed);

@@ -26,6 +26,7 @@
 #include "Vehicles/LIFuelPump.h"
 #include "Farm/LIFarmField.h"
 #include "Construction/LIConstruction.h"
+#include "World/LIPhysicsProp.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -99,6 +100,7 @@ void ALIGameMode::StartPlay()
 	}
 
 	SpawnDealers();
+	SpawnYardProps();
 	SpawnStartingVehicles(/*bFromSave*/ true);
 
 	if (AutosaveInterval > 0.f)
@@ -215,6 +217,7 @@ void ALIGameMode::RegenerateIsland(int32 NewSeed)
 	SpawnFarm();
 	SpawnConstruction();
 	SpawnDealers();
+	SpawnYardProps();
 	SpawnStartingVehicles();
 
 	// PlayerStart has a static root and cannot be moved at runtime: replace it.
@@ -463,6 +466,64 @@ void ALIGameMode::SpawnConstruction()
 		{
 			Site->Setup(Sites[Index].Type, Index);
 			Site->FinishSpawning(Site->GetActorTransform());
+		}
+	}
+}
+
+void ALIGameMode::SpawnYardProps()
+{
+	UWorld* World = GetWorld();
+	for (TActorIterator<ALIPhysicsProp> It(World); It; ++It)
+	{
+		It->Destroy();
+	}
+	if (!Island || !Island->IsValley())
+	{
+		return;
+	}
+
+	// Island space. Kept clear of the road (Y ~ 0), the parked vehicles (X 200), the pump, depots, dealer and plots.
+	// StackHeight: height of whatever the prop sits on (a crate on a crate or on a pallet); 0 = on the ground.
+	struct FPropSpot { ELIPropType Type; FVector2D Local; float Yaw; int32 Variant; float StackHeight; };
+	const FPropSpot Spots[] =
+	{
+		// Pallets and crates by the lumber depot, one crate stacked, one on a pallet.
+		{ ELIPropType::Pallet,  FVector2D(1000.f, 1150.f), 10.f,  0, 0.f },
+		{ ELIPropType::Crate,   FVector2D(1000.f, 1150.f), 12.f,  1, 16.f },
+		{ ELIPropType::Crate,   FVector2D(1130.f, 1160.f), -5.f,  2, 0.f },
+		{ ELIPropType::Crate,   FVector2D(1135.f, 1160.f), 20.f,  3, 81.f },
+		{ ELIPropType::Crate,   FVector2D(1070.f, 1280.f), 40.f,  4, 0.f },
+		{ ELIPropType::Pallet,  FVector2D(1180.f, 1300.f), 95.f,  1, 0.f },
+		{ ELIPropType::Pallet,  FVector2D(1180.f, 1300.f), 88.f,  2, 17.f },
+		// Oil drums.
+		{ ELIPropType::Barrel,  FVector2D(900.f, 1500.f),  0.f,   0, 0.f },
+		{ ELIPropType::Barrel,  FVector2D(965.f, 1515.f),  30.f,  1, 0.f },
+		{ ELIPropType::Barrel,  FVector2D(930.f, 1570.f),  60.f,  0, 0.f },
+		{ ELIPropType::Barrel,  FVector2D(760.f, 560.f),   15.f,  2, 0.f }, // by the diesel pump
+		// Round bales between the barn plot and the road: roll them with a vehicle.
+		{ ELIPropType::HayBale, FVector2D(-480.f, -760.f), 0.f,   0, 0.f },
+		{ ELIPropType::HayBale, FVector2D(-480.f, -930.f), 0.f,   1, 0.f },
+		{ ELIPropType::HayBale, FVector2D(-330.f, -850.f), 90.f,  2, 0.f },
+		{ ELIPropType::HayBale, FVector2D(-600.f, -1150.f), 35.f, 3, 0.f },
+		// Traffic cones along the south edge of the road.
+		{ ELIPropType::Cone,    FVector2D(300.f, -400.f),  0.f,   0, 0.f },
+		{ ELIPropType::Cone,    FVector2D(500.f, -400.f),  0.f,   0, 0.f },
+		{ ELIPropType::Cone,    FVector2D(700.f, -400.f),  0.f,   0, 0.f },
+		{ ELIPropType::Cone,    FVector2D(900.f, -400.f),  0.f,   0, 0.f },
+		{ ELIPropType::Cone,    FVector2D(1100.f, -400.f), 0.f,   0, 0.f },
+	};
+
+	const FTransform IslandTransform = Island->GetActorTransform();
+	const float IslandYaw = IslandTransform.Rotator().Yaw;
+	for (const FPropSpot& Spot : Spots)
+	{
+		const FVector Location = IslandTransform.TransformPosition(FVector(Spot.Local, 0.f));
+		const float Offset = ALIPhysicsProp::GetGroundOffset(Spot.Type) + Spot.StackHeight + 1.f;
+		if (ALIPhysicsProp* Prop = Cast<ALIPhysicsProp>(SpawnOnGround(ALIPhysicsProp::GetClassFor(Spot.Type), Location,
+			ALIPhysicsProp::GetSpawnRotation(Spot.Type, IslandYaw + Spot.Yaw), Offset, /*bDeferred*/ true)))
+		{
+			Prop->Setup(Spot.Type, Spot.Variant);
+			Prop->FinishSpawning(Prop->GetActorTransform());
 		}
 	}
 }

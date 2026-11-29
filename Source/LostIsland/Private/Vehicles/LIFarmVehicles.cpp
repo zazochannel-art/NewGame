@@ -8,6 +8,7 @@
 #include "Visuals/LILowPolyMesh.h"
 
 #include "Components/BoxComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Math/RandomStream.h"
@@ -63,6 +64,8 @@ ALITractor::ALITractor()
 	FuelBurnIdle = 0.015f;
 	FuelBurnFull = 0.16f;
 	HeadlightOffset = FVector(175.f, 0.f, 38.f); // between the grille lamps
+	ExhaustOffset = FVector(40.f, 26.f, 148.f);   // top of the stack in front of the cab
+	ExhaustSize = 1.4f;
 
 	CameraDistance = 800.f;
 	CameraHeight = 260.f;
@@ -419,6 +422,8 @@ ALIDumpTruck::ALIDumpTruck()
 	FuelBurnFull = 0.22f;
 	AntiRoll = 0.9f;
 	HeadlightOffset = FVector(368.f, 0.f, 50.f);
+	ExhaustOffset = FVector(215.f, 90.f, 214.f); // stack behind the cab
+	ExhaustSize = 1.6f;
 	Acceleration = 2.4f;
 	BrakeDeceleration = 6.5f;
 	CoastDeceleration = 1.5f;

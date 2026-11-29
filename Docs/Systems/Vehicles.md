@@ -93,6 +93,24 @@ PIE: buy a tractor (coins go down, it appears on the bay); buy again with the ba
 - Headlights (spot light, no shadows) come on from 19:30 to 6:30 while someone drives. A red tail glow is dim at night and bright while braking or on the handbrake. Trailers only get the tail glow.
 - Dust: tan puffs (world-space instanced spheres) rise from grounded wheels above 6 km/h, more with speed. They are cosmetic and simulated on every machine, but not on a dedicated server.
 - The camera's field of view widens from 88 to 102 degrees with speed.
+- Exhaust smoke (`ExhaustOffset`, `ExhaustDirection`, `ExhaustSize`): grey puffs from the tailpipe or stack while the engine runs (a driver and fuel in the tank), more and bigger with the throttle. The tractor and dump truck blow darker diesel soot from their stacks. Zero offset = no smoke (trailer).
+- Tyre tracks (`TyreTrackColor`, `TyreTrackLifetime` 45 s): every grounded wheel (radius 25 cm or more) lays a thin dark strip each 60 cm of travel, aligned with the ground. Up to 320 per vehicle in a ring buffer; they narrow away over the last quarter of their life. Cosmetic, every machine but a dedicated server.
+
+### Loose physics props (`ALIPhysicsProp`)
+
+`ALIGameMode::SpawnYardProps` (valley only, also after a regenerate) scatters props around the yard: round hay bales between the barn plot and the road, crates and pallets by the lumber depot (some stacked), oil drums by the depot and the diesel pump, and traffic cones along the south edge of the road.
+
+| Prop | Shape | Mass |
+|---|---|---|
+| Hay bale | capsule, lying on its side (rolls) | 300 kg |
+| Crate | box 80 cm | 40 kg |
+| Barrel | box 60 x 90 cm (tips over) | 80 kg |
+| Cone | box | 4 kg |
+| Pallet | flat box | 25 kg |
+
+The server simulates them and the movement replicates. Their collision object type is Destructible, which the wheel rays ignore, so a tyre never climbs onto a cone: the chassis shoves the prop away. Players push them by walking into them. They are not saved; a new session lays them out again.
+
+PIE: drive the pickup into the cones and the crate stack; push a hay bale with the tractor (it rolls); watch the smoke from the tractor stack at full throttle; look back at the tracks on the dirt.
 
 PIE: corner hard with the pickup (it leans, but much less than before); drive at night (lights on); brake (tail glow); jump off a slope (it lands level); drive on dirt (dust).
 
