@@ -409,6 +409,25 @@ void ALIGameMode::SpawnDealers()
 			Dealer->FinishSpawning(Dealer->GetActorTransform());
 		}
 	}
+
+	// North side of the yard, east of the silo: boards on the yard side (y 1230), bays behind them toward the edge.
+	struct FNorthOffer { TSubclassOf<ALIVehicle> Class; int32 Price; float X; };
+	const FNorthOffer NorthOffers[] =
+	{
+		{ ALIBuggy::StaticClass(),     450,  -500.f },
+		{ ALIOffroader::StaticClass(), 600,  -50.f },
+		{ ALIBulldozer::StaticClass(), 1500, 400.f },
+	};
+	const FRotator FacingSouth(0.f, IslandTransform.Rotator().Yaw - 90.f, 0.f); // bays face -Y, into the yard
+	for (const FNorthOffer& Offer : NorthOffers)
+	{
+		const FVector Location = IslandTransform.TransformPosition(FVector(Offer.X, 1230.f, 0.f));
+		if (ALIVehicleDealer* Dealer = Cast<ALIVehicleDealer>(SpawnOnGround(ALIVehicleDealer::StaticClass(), Location, FacingSouth, 120.f, /*bDeferred*/ true)))
+		{
+			Dealer->Setup(Offer.Class, Offer.Price);
+			Dealer->FinishSpawning(Dealer->GetActorTransform());
+		}
+	}
 }
 
 void ALIGameMode::SpawnConstruction()

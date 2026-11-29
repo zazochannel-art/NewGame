@@ -31,6 +31,8 @@
 #include "Net/UnrealNetwork.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Components/StaticMeshComponent.h"
+#include "Visuals/LIVisualAssets.h"
 
 #define LOCTEXT_NAMESPACE "LIVehicle"
 
@@ -1239,6 +1241,63 @@ void ALIVehicle::BuildVisuals()
 		WheelMesh.ApplyTo(Wheel.Visual);
 	}
 	UpdateWheelVisuals(0.f);
+	ApplyImportedModel();
+}
+
+float ALIVehicle::GetRestGroundZ() const
+{
+	if (Wheels.Num() == 0)
+	{
+		return -BoxExtent.Z;
+	}
+	float Ground = TNumericLimits<float>::Max();
+	for (const FLIVehicleWheel& Wheel : Wheels)
+	{
+		Ground = FMath::Min(Ground, Wheel.MountPoint.Z - (1.f - RestCompression) * SuspensionLength - Wheel.Radius);
+	}
+	return Ground;
+}
+
+void ALIVehicle::ApplyImportedModel()
+{
+	UStaticMesh* Model = ULIVisualAssets::LoadOptional<UStaticMesh>(ModelMesh);
+	if (!Model)
+	{
+		return;
+	}
+	if (!ModelComponent)
+	{
+		ModelComponent = NewObject<UStaticMeshComponent>(this, TEXT("ImportedModel"));
+		ModelComponent->SetupAttachment(Chassis);
+		ModelComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		ModelComponent->SetCanEverAffectNavigation(false);
+		ModelComponent->RegisterComponent();
+	}
+	ModelComponent->SetStaticMesh(Model);
+
+	// Fit: turn the front to +X, scale to the length, centre it and stand it on the wheels' ground line.
+	const FRotator Turn(0.f, ModelYaw, 0.f);
+	const FBox Bounds = Model->GetBoundingBox().TransformBy(FTransform(Turn));
+	const float Length = FMath::Max(Bounds.GetSize().X, 1.f);
+	const float Scale = (ModelLength > 0.f ? ModelLength : BoxExtent.X * 2.f) / Length;
+	const FVector Center = Bounds.GetCenter();
+	const FVector Location(
+		ModelOffset.X - Center.X * Scale,
+		ModelOffset.Y - Center.Y * Scale,
+		GetRestGroundZ() + ModelOffset.Z - Bounds.Min.Z * Scale);
+	ModelComponent->SetRelativeTransform(FTransform(Turn, Location, FVector(Scale)));
+
+	BodyMesh->SetVisibility(false);
+	if (bModelHasWheels)
+	{
+		for (FLIVehicleWheel& Wheel : Wheels)
+		{
+			if (Wheel.Visual)
+			{
+				Wheel.Visual->SetVisibility(false);
+			}
+		}
+	}
 }
 
 void ALIVehicle::BuildBody(FLILowPolyMesh& Mesh) const
@@ -1289,6 +1348,10 @@ ALIPickupTruck::ALIPickupTruck()
 	ExhaustOffset = FVector(-238.f, 55.f, -36.f); // tailpipe under the rear bumper
 	ExhaustDirection = FVector(-1.f, 0.f, 0.f);
 	ExhaustSize = 0.8f;
+
+	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/Pickup/pickup/StaticMeshes/SM_Pickup.SM_Pickup"));
+	ModelYaw = -90.f;
+	ModelLength = 490.f;
 
 	auto MakeWheel = [](const FVector& Mount, bool bFront)
 	{
@@ -1366,6 +1429,152 @@ void ALIPickupTruck::BuildBody(FLILowPolyMesh& Mesh) const
 	// Mirrors.
 	Box(FVector(70.f, -90.f, 70.f), FVector(4.f, 9.f, 7.f), Trim);
 	Box(FVector(70.f, 90.f, 70.f), FVector(4.f, 9.f, 7.f), Trim);
+}
+
+
+// ---------------------------------------------------------------------------
+// Imported-model vehicles (no code-built body of their own: a plain box shows if the model is missing)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+	FLIVehicleWheel MakeModelWheel(const FVector& Mount, float Radius, float Width, bool bSteers, bool bDriven)
+	{
+		FLIVehicleWheel Wheel;
+		Wheel.MountPoint = Mount;
+		Wheel.Radius = Radius;
+		Wheel.Width = Width;
+		Wheel.bSteers = bSteers;
+		Wheel.bDriven = bDriven;
+		return Wheel;
+	}
+}
+
+ALIBulldozer::ALIBulldozer()
+{
+	DisplayName = LOCTEXT("Bulldozer", "Bulldozer");
+	SetChassisExtent(FVector(200.f, 150.f, 60.f));
+	Mass = 12000.f;
+	CenterOfMassOffset = FVector(0.f, 0.f, -70.f);
+	SuspensionLength = 30.f;
+	RestCompression = 0.5f;
+	DampingRatio = 0.8f;
+
+	// Crawler: slow, pulls hard, grips everywhere, turns almost on the spot.
+	MaxSpeedKmh = 14.f;
+	MaxReverseKmh = 10.f;
+	Acceleration = 2.f;
+	BrakeDeceleration = 8.f;
+	CoastDeceleration = 3.f;
+	MaxSteerAngle = 45.f;
+	HighSpeedSteerFactor = 0.9f;
+	TyreGrip = 1.8f;
+	AntiRoll = 1.2f;
+	DragArea = 6.f;
+	FuelCapacity = 250.f;
+	FuelBurnIdle = 0.02f;
+	FuelBurnFull = 0.22f;
+	HeadlightOffset = FVector(150.f, 0.f, 150.f);
+	ExhaustOffset = FVector(60.f, 50.f, 260.f);
+	ExhaustSize = 1.6f;
+	DustRate = 22.f;
+	CameraDistance = 1000.f;
+	CameraHeight = 320.f;
+	ExitOffset = FVector(0.f, -(150.f + 120.f), 0.f);
+	SeatOffset = FVector(-40.f, 0.f, 120.f);
+
+	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/Bulldozer/bulldozer/StaticMeshes/SM_Bulldozer.SM_Bulldozer"));
+	ModelYaw = -90.f;
+	ModelLength = 520.f;
+
+	// Hidden road wheels under the tracks (ground line at -100).
+	Wheels =
+	{
+		MakeModelWheel(FVector( 130.f, -120.f, -40.f), 45.f, 50.f, true,  true),
+		MakeModelWheel(FVector( 130.f,  120.f, -40.f), 45.f, 50.f, true,  true),
+		MakeModelWheel(FVector(-130.f, -120.f, -40.f), 45.f, 50.f, false, true),
+		MakeModelWheel(FVector(-130.f,  120.f, -40.f), 45.f, 50.f, false, true),
+	};
+}
+
+ALIBuggy::ALIBuggy()
+{
+	DisplayName = LOCTEXT("Buggy", "Buggy");
+	SetChassisExtent(FVector(150.f, 75.f, 30.f));
+	Mass = 850.f;
+	CenterOfMassOffset = FVector(-10.f, 0.f, -35.f);
+	SuspensionLength = 45.f;
+	RestCompression = 0.4f;
+	DampingRatio = 0.5f;
+
+	// Light and quick: the fun one.
+	MaxSpeedKmh = 120.f;
+	MaxReverseKmh = 25.f;
+	Acceleration = 7.f;
+	BrakeDeceleration = 10.f;
+	MaxSteerAngle = 32.f;
+	HighSpeedSteerFactor = 0.3f;
+	TyreGrip = 1.15f;
+	DragArea = 0.6f;
+	FuelCapacity = 35.f;
+	FuelBurnFull = 0.08f;
+	HeadlightOffset = FVector(150.f, 0.f, 20.f);
+	ExhaustOffset = FVector(-150.f, 30.f, 10.f);
+	ExhaustDirection = FVector(-1.f, 0.f, 0.f);
+	ExhaustSize = 0.6f;
+	CameraDistance = 750.f;
+	CameraHeight = 200.f;
+	ExitOffset = FVector(0.f, -(75.f + 110.f), 0.f);
+	SeatOffset = FVector(-10.f, -30.f, 20.f);
+
+	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/Buggy/buggy/StaticMeshes/SM_Buggy.SM_Buggy"));
+	ModelYaw = 180.f; // the model's nose points along -X
+	ModelLength = 360.f;
+
+	// Ground line at -73.
+	Wheels =
+	{
+		MakeModelWheel(FVector( 105.f, -78.f, -12.f), 34.f, 26.f, true,  true),
+		MakeModelWheel(FVector( 105.f,  78.f, -12.f), 34.f, 26.f, true,  true),
+		MakeModelWheel(FVector(-105.f, -78.f, -12.f), 34.f, 26.f, false, true),
+		MakeModelWheel(FVector(-105.f,  78.f, -12.f), 34.f, 26.f, false, true),
+	};
+}
+
+ALIOffroader::ALIOffroader()
+{
+	DisplayName = LOCTEXT("Offroader", "Off-roader");
+	SetChassisExtent(FVector(215.f, 88.f, 45.f));
+	Mass = 2200.f;
+	CenterOfMassOffset = FVector(0.f, 0.f, -55.f);
+	SuspensionLength = 45.f;
+	RestCompression = 0.45f;
+
+	MaxSpeedKmh = 110.f;
+	MaxReverseKmh = 25.f;
+	Acceleration = 5.f;
+	TyreGrip = 1.2f;
+	DragArea = 1.1f;
+	FuelCapacity = 80.f;
+	HeadlightOffset = FVector(215.f, 0.f, 10.f);
+	ExhaustOffset = FVector(-215.f, 50.f, -35.f);
+	ExhaustDirection = FVector(-1.f, 0.f, 0.f);
+	ExhaustSize = 0.9f;
+	ExitOffset = FVector(30.f, -(88.f + 110.f), 0.f);
+	SeatOffset = FVector(20.f, -40.f, 40.f);
+
+	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/SUV/suv/StaticMeshes/SM_SUV.SM_SUV"));
+	ModelYaw = -90.f;
+	ModelLength = 470.f;
+
+	// Ground line at -95.
+	Wheels =
+	{
+		MakeModelWheel(FVector( 140.f, -82.f, -30.f), 40.f, 28.f, true,  true),
+		MakeModelWheel(FVector( 140.f,  82.f, -30.f), 40.f, 28.f, true,  true),
+		MakeModelWheel(FVector(-140.f, -82.f, -30.f), 40.f, 28.f, false, true),
+		MakeModelWheel(FVector(-140.f,  82.f, -30.f), 40.f, 28.f, false, true),
+	};
 }
 
 #undef LOCTEXT_NAMESPACE
