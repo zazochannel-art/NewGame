@@ -73,6 +73,11 @@ ALITractor::ALITractor()
 	SeatOffset = FVector(-50.f, 0.f, 60.f);
 	RoadMaxSpeedKmh = MaxSpeedKmh;
 
+	// Imported low-poly model (Docs/Credits.md); the code-built body below is the fallback.
+	ModelMesh = FSoftObjectPath(TEXT("/Game/Vehicles/Tractor/tractor/StaticMeshes/SM_Tractor.SM_Tractor"));
+	ModelYaw = -90.f;
+	ModelLength = 420.f;
+
 	ImplementMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("ImplementMesh"));
 	ImplementMesh->SetupAttachment(Chassis);
 	ImplementMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);

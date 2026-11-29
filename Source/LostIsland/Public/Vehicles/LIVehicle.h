@@ -17,6 +17,7 @@ class USpringArmComponent;
 class USpotLightComponent;
 class UPointLightComponent;
 class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
 struct FInputActionValue;
 struct FLILowPolyMesh;
 
@@ -365,6 +366,41 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Effects", meta = (ClampMin = "1.0"))
 	float TyreTrackLifetime = 45.f;
 
+	// ---- Imported model (optional) ----
+	/**
+	 * Static mesh drawn instead of the code-built body (e.g. /Game/Vehicles/Pickup/...). When it loads it is fitted
+	 * to the chassis: turned by ModelYaw, scaled to ModelLength, centred on ModelOffset and stood on the wheels'
+	 * ground line. Missing = the code-built model, as before.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
+	FSoftObjectPath ModelMesh;
+
+	/** Turns the model so its front faces +X. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
+	float ModelYaw = 0.f;
+
+	/** Bumper to bumper length the model is scaled to. 0 = the chassis length. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model", meta = (Units = "cm"))
+	float ModelLength = 0.f;
+
+	/** Shift of the fitted model in chassis space (Z: above the ground line). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
+	FVector ModelOffset = FVector::ZeroVector;
+
+	/** The model has its own wheels: hide the code-built ones (the physics wheels stay). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
+	bool bModelHasWheels = true;
+
+	/** The imported model, once it loaded. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> ModelComponent;
+
+	/** Whether the imported model replaced the code-built body. */
+	bool HasImportedModel() const { return ModelComponent != nullptr; }
+
+	/** Height of the ground under the wheels at rest, in chassis space. */
+	float GetRestGroundZ() const;
+
 	// ---- Camera ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Camera", meta = (Units = "cm"))
 	float CameraDistance = 900.f;
@@ -485,6 +521,7 @@ private:
 	void UpdateWheelVisuals(float DeltaSeconds);
 	void UpdateCamera(float DeltaSeconds);
 	void BuildVisuals();
+	void ApplyImportedModel();
 
 	UPROPERTY(Replicated)
 	TObjectPtr<ALICharacter> Driver;
@@ -502,4 +539,34 @@ public:
 
 protected:
 	virtual void BuildBody(FLILowPolyMesh& Mesh) const override;
+};
+
+/** Crawler bulldozer: very heavy, slow, grips everywhere. Pushes bales, crates and drums out of the way. */
+UCLASS()
+class LOSTISLAND_API ALIBulldozer : public ALIVehicle
+{
+	GENERATED_BODY()
+
+public:
+	ALIBulldozer();
+};
+
+/** Light dune buggy: the fastest thing in the valley. */
+UCLASS()
+class LOSTISLAND_API ALIBuggy : public ALIVehicle
+{
+	GENERATED_BODY()
+
+public:
+	ALIBuggy();
+};
+
+/** Four-wheel-drive off-roader with a roof rack and a spare wheel. */
+UCLASS()
+class LOSTISLAND_API ALIOffroader : public ALIVehicle
+{
+	GENERATED_BODY()
+
+public:
+	ALIOffroader();
 };
