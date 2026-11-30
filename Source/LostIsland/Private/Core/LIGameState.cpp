@@ -243,6 +243,7 @@ void ALIGameState::AddGrain(int32 Kg)
 	if (HasAuthority() && Kg > 0)
 	{
 		GrainKg += Kg;
+		ForceNetUpdate(); // the silo prompt on clients shows the new stock at once
 	}
 }
 

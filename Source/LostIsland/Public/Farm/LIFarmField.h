@@ -79,6 +79,9 @@ public:
 	/** Number of cells in a state (HUD: "Field 2: 40/121 ploughed"). */
 	int32 CountCells(ELIFieldCell State) const;
 	int32 GetNumCells() const { return Cells.Num(); }
+	int32 GetCellsX() const { return CellsX; }
+	int32 GetCellsY() const { return CellsY; }
+	float GetCellSize() const { return CellSize; }
 
 	/** "Field 2: 30% ploughed, 50% growing..." (short, for the HUD). */
 	FText GetStatusText() const;

@@ -181,12 +181,25 @@ public:
 	UFUNCTION(Exec)
 	void LIVehicleTest(int32 bQuitWhenDone, const FString& Only);
 
+	/**
+	 * Play-test of the whole valley game (standalone only), one system after another: farming (plough, sow, grow,
+	 * harvest into the trailer, unload and sell at the silo), the dealer, the fuel pump, a construction delivery,
+	 * rain, every language, the menu, and a save. Each check logs "LIGameTest: PASS|FAIL <name>: <detail>" and
+	 * the run ends with a summary; screenshots go to Saved/Screenshots ("LIGame_*.png").
+	 * -ExecCmds="LIGameTest 1" quits when done. "LIGameTest 1 verify" (start without ?NewGame) checks that the
+	 * save the first run wrote came back (money, grain, fields, building, vehicles). On ?World=Island it checks
+	 * the survival island instead (gathering, crafting, placing, eating, death and respawn).
+	 */
+	UFUNCTION(Exec)
+	void LIGameTest(int32 bQuitWhenDone, const FString& Mode);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
 
 private:
 	FTimerHandle VehicleTestTimer;
+	FTimerHandle GameTestTimer;
 
 	UFUNCTION(Server, Reliable)
 	void ServerDebugSetStat(const FString& StatName, float Value);

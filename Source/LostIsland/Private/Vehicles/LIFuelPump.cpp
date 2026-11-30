@@ -156,6 +156,10 @@ void ALIFuelPump::Interact_Implementation(APawn* InstigatorPawn)
 	if (GetCost(Litres) > Money && PricePerLitre > 0.f)
 	{
 		Litres = FMath::FloorToFloat(Money / PricePerLitre);
+		while (Litres >= 1.f && GetCost(Litres) > Money)
+		{
+			Litres -= 1.f; // float rounding (e.g. 12 / 1.2) must never ask for one coin more than there is
+		}
 	}
 	const int32 Cost = GetCost(Litres);
 	if (Litres < 1.f || !GameState->SpendMoney(Cost))
