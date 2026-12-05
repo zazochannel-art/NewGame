@@ -7,6 +7,7 @@
 #include "LIPlayerController.generated.h"
 
 class ULISettingsMenu;
+class UAudioComponent;
 
 /**
  * ALIPlayerController
@@ -284,4 +285,17 @@ private:
 	/** Pushed on top of the input stack while the menu is open; blocks the pawn's input. */
 	UPROPERTY(Transient)
 	TObjectPtr<UInputComponent> MenuInput;
+
+	// Ambience for the local player: birds by day, crickets at night, a breath of wind (2D loops, see Audio/LIAudio.h).
+	void UpdateAmbience();
+	FTimerHandle AmbienceTimer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> BirdsAudio;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> CricketsAudio;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> WindAudio;
 };

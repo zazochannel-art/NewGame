@@ -11,6 +11,10 @@
 #include "Core/LIGameMode.h"
 #include "World/LIIslandGenerator.h"
 #include "World/LIBuildingPiece.h"
+#include "Audio/LIAudio.h"
+#include "World/LIRaft.h"
+#include "World/LIFence.h"
+#include "World/LIPhysicsProp.h"
 #include "World/LIStorageChest.h"
 #include "Crafting/LICraftingComponent.h"
 #include "Items/LIItemRegistrySubsystem.h"
@@ -804,6 +808,7 @@ void ALICharacter::ApplyMovementSpeed()
 void ALICharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateFootsteps(DeltaSeconds);
 
 	// Field of view from the settings menu (local camera only).
 	if (IsLocallyControlled() && FollowCamera)
@@ -1283,4 +1288,48 @@ void ALICharacter::ApplySeatedState()
 		}
 	}
 	InteractionComponent->SetScanningEnabled(!bSeated && IsLocallyControlled() && IsPlayerControlled());
+}
+
+void ALICharacter::UpdateFootsteps(float DeltaSeconds)
+{
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const float Speed = GetVelocity().Size2D();
+	if (GetNetMode() == NM_DedicatedServer || !Movement || !Movement->IsMovingOnGround() || SeatedVehicle || IsDead() || Speed < 40.f)
+	{
+		StepDistance = FMath::Min(StepDistance, 40.f); // the first step comes soon after starting to walk
+		return;
+	}
+	const float Stride = Speed > 400.f ? 150.f : 90.f;
+	StepDistance += Speed * DeltaSeconds;
+	if (StepDistance < Stride)
+	{
+		return;
+	}
+	StepDistance -= Stride;
+
+	// What is underfoot: boards (built floors, the raft, crates, fences), sand or gravel (beach, roads), else grass.
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetSimpleCollisionHalfHeight());
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(LIFootstep), false, this);
+	FString Surface = TEXT("grass");
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Feet + FVector(0.f, 0.f, 30.f), Feet - FVector(0.f, 0.f, 60.f), ECC_Visibility, Params))
+	{
+		const AActor* Ground = Hit.GetActor();
+		if (Ground && (Ground->IsA<ALIBuildingPiece>() || Ground->IsA<ALIRaft>() || Ground->IsA<ALIFence>() || Ground->IsA<ALIPhysicsProp>()))
+		{
+			Surface = TEXT("wood");
+		}
+		else if (const ALIIslandGenerator* Island = Cast<ALIIslandGenerator>(Ground))
+		{
+			const FVector Local = Island->GetActorTransform().InverseTransformPosition(Hit.ImpactPoint);
+			const FVector2D XY(Local.X, Local.Y);
+			if (Island->IsValley() ? Island->GetRoadWeight(XY) > 0.4f : Island->GetBiomeAt(XY) == ELIIslandBiome::Beach)
+			{
+				Surface = TEXT("sand");
+			}
+		}
+	}
+	const float Volume = FMath::GetMappedRangeValueClamped(FVector2D(100.f, 600.f), FVector2D(0.35f, 0.8f), Speed);
+	LIAudio::PlayAt(this, FString::Printf(TEXT("step_%s%d"), *Surface, (StepCount++ + FMath::RandRange(0, 1)) % 3), Feet,
+		Volume, FMath::FRandRange(0.92f, 1.08f), 1500.f);
 }

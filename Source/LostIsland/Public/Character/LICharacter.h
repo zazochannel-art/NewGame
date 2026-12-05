@@ -355,6 +355,11 @@ protected:
 	float ZoomStep = 50.f;
 
 private:
+	// Footsteps (every machine, from the actual movement): grass, sand or gravel, wood.
+	void UpdateFootsteps(float DeltaSeconds);
+	float StepDistance = 0.f;
+	int32 StepCount = 0;
+
 	/** Builds the low-poly survivor and starts its animation timer (skipped when a skeletal mesh is assigned). */
 	void BuildBodyVisuals();
 	void UpdateBodyAnimation();

@@ -520,6 +520,11 @@ private:
 	uint8 FuelWarningLevel = 0; // 0 ok, 1 low warned, 2 empty warned
 
 	UPROPERTY(Replicated) float ThrottleInput = 0.f;
+
+	/** Engine sound (local, every machine): pitch follows speed, volume follows the throttle. */
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> EngineAudio;
+	float EngineLoad = 0.f;
+	void UpdateEngineSound(float DeltaSeconds);
 	UPROPERTY(Replicated) float SteerInput = 0.f;
 	UPROPERTY(Replicated) bool bHandbrake = false;
 	double LastInputSendTime = 0.0;

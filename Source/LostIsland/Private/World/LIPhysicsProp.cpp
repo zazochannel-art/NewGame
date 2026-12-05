@@ -5,6 +5,7 @@
 #include "Visuals/LILowPolyMesh.h"
 #include "Vehicles/LIVehicle.h"
 #include "World/LIDebris.h"
+#include "Audio/LIAudio.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -355,6 +356,7 @@ void ALIPhysicsProp::ShowBroken()
 	{
 		ArtMesh->SetVisibility(false);
 	}
+	LIAudio::PlayAt(this, TEXT("wood_smash"), Body->GetComponentLocation(), 0.9f, FMath::FRandRange(1.0f, 1.2f), 4000.f);
 	// Planks burst out from the crate and carry on the way the hit went.
 	const FTransform Frame = Body->GetComponentTransform();
 	const FVector Push = FVector(BreakVelocity) * 0.45f;

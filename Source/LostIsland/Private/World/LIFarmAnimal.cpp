@@ -2,6 +2,7 @@
 
 #include "World/LIFarmAnimal.h"
 
+#include "Audio/LIAudio.h"
 #include "Character/LICharacter.h"
 #include "Vehicles/LIVehicle.h"
 #include "Visuals/LILowPolyMesh.h"
@@ -89,6 +90,7 @@ void ALIFarmAnimal::BeginPlay()
 	LastLocation = Home;
 	IdleTime = Random.FRandRange(0.5f, 4.f);
 	PeckTimer = FMath::FRandRange(0.5f, 2.f);
+	CallTimer = FMath::FRandRange(3.f, 20.f);
 	ThinkTimer = Random.FRand() * 0.3f;
 }
 
@@ -384,7 +386,41 @@ void ALIFarmAnimal::AnimateModel(float DeltaSeconds)
 		PeckAmount = FMath::FInterpTo(PeckAmount, Moving < 0.1f ? 1.f : 0.f, DeltaSeconds, 1.5f);
 		Pitch = -(Species == ELIAnimalSpecies::Cow ? 7.f : 10.f) * PeckAmount;
 	}
+	// Calls: now and then while grazing, and a startled one on bolting.
+	const bool bRunning = SmoothedSpeed > Info.WalkSpeed * 1.6f;
+	if (bRunning && !bRunningLook)
+	{
+		PlayCall(1.15f);
+	}
+	bRunningLook = bRunning;
+	CallTimer -= DeltaSeconds;
+	if (CallTimer <= 0.f)
+	{
+		CallTimer = Species == ELIAnimalSpecies::Hen ? FMath::FRandRange(4.f, 14.f) : FMath::FRandRange(12.f, 30.f);
+		if (Moving < 0.3f)
+		{
+			PlayCall(FMath::FRandRange(0.9f, 1.08f));
+		}
+	}
+
 	const float HipZ = Info.Hips.Num() ? Info.Hips[0].Z : 0.f;
 	const float Bob = FMath::Abs(FMath::Sin(LegPhase)) * Moving * HipZ * 0.05f;
 	BodyRoot->SetRelativeLocationAndRotation(FVector(0.f, 0.f, HipZ + Bob), FRotator(Pitch, 0.f, 0.f));
+}
+
+void ALIFarmAnimal::PlayCall(float Pitch)
+{
+	FString Name = TEXT("moo");
+	float Radius = 3500.f;
+	if (Species == ELIAnimalSpecies::Sheep)
+	{
+		Name = FString::Printf(TEXT("baa%d"), FMath::RandRange(0, 1));
+		Radius = 2500.f;
+	}
+	else if (Species == ELIAnimalSpecies::Hen)
+	{
+		Name = FString::Printf(TEXT("cluck%d"), FMath::RandRange(0, 2));
+		Radius = 1500.f;
+	}
+	LIAudio::PlayAt(this, Name, GetActorLocation() + FVector(0.f, 0.f, 60.f), 0.8f, Pitch, Radius);
 }

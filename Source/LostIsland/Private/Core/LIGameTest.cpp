@@ -5,6 +5,7 @@
 // and logs one "LIGameTest: PASS|FAIL" line, so a run from the command line is easy to read back.
 
 #include "Core/LIPlayerController.h"
+#include "Audio/LIAudio.h"
 
 #include "Character/LICharacter.h"
 #include "Construction/LIConstruction.h"
@@ -698,6 +699,27 @@ void ALIPlayerController::LIGameTest(int32 bQuitWhenDone, const FString& Mode)
 			StandAt(Run->SmashPoint + FVector(-380.f, -120.f, 0.f), Run->SmashPoint + FVector(0.f, 250.f, 0.f));
 			return true;
 		}, [Shot](FString&) { Shot(TEXT("crate_photo")); return true; });
+
+		// ---- Sounds: every synthesised sound is in the project ----
+		Add(TEXT("Sounds"), 0.f, NoCheck, [](FString& Detail)
+		{
+			TArray<FString> Missing;
+			for (const TCHAR* Name : { TEXT("engine_loop"), TEXT("birds_loop"), TEXT("crickets_loop"), TEXT("wind_loop"), TEXT("wood_smash"),
+				TEXT("moo"), TEXT("baa0"), TEXT("baa1"), TEXT("cluck0"), TEXT("cluck1"), TEXT("cluck2") })
+			{
+				if (!LIAudio::Get(Name)) { Missing.Add(Name); }
+			}
+			for (const TCHAR* Surface : { TEXT("grass"), TEXT("sand"), TEXT("wood") })
+			{
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					const FString Name = FString::Printf(TEXT("step_%s%d"), Surface, Index);
+					if (!LIAudio::Get(Name)) { Missing.Add(Name); }
+				}
+			}
+			Detail = Missing.Num() ? TEXT("missing: ") + FString::Join(Missing, TEXT(", ")) : TEXT("20 sounds loaded");
+			return Missing.Num() == 0;
+		});
 
 		// ---- Languages and menu ----
 		Add(TEXT("Languages"), 0.f, [Run](FString&) { Run->Language = FLILocalization::Get().GetCurrentLanguage(); return true; },

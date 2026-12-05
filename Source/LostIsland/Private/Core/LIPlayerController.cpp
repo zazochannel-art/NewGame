@@ -1,6 +1,8 @@
 // Copyright LOST ISLAND Team. All Rights Reserved.
 
 #include "Core/LIPlayerController.h"
+#include "Audio/LIAudio.h"
+#include "Components/AudioComponent.h"
 
 #include "Character/LICharacter.h"
 #include "UI/LISettingsMenu.h"
@@ -43,6 +45,19 @@ void ALIPlayerController::BeginPlay()
 		SetInputMode(FInputModeGameOnly());
 		SetShowMouseCursor(false);
 		FLIGameSettings::Get(); // load and apply the saved settings (render scale)
+
+		BirdsAudio = LIAudio::MakeLoop(this, nullptr, TEXT("birds_loop"), 0.f);
+		CricketsAudio = LIAudio::MakeLoop(this, nullptr, TEXT("crickets_loop"), 0.f);
+		WindAudio = LIAudio::MakeLoop(this, nullptr, TEXT("wind_loop"), 0.f);
+		for (UAudioComponent* Audio : { BirdsAudio.Get(), CricketsAudio.Get(), WindAudio.Get() })
+		{
+			if (Audio)
+			{
+				Audio->SetVolumeMultiplier(0.001f);
+				Audio->Play();
+			}
+		}
+		GetWorldTimerManager().SetTimer(AmbienceTimer, this, &ALIPlayerController::UpdateAmbience, 0.5f, true, 0.1f);
 
 #if !UE_BUILD_SHIPPING
 		// -LIScreenshotTour on the command line: run the visual smoke test, then quit.
@@ -991,4 +1006,24 @@ void ALIPlayerController::LIAction(const FString& Action)
 			? ELICharacterAction::HitReact : ELICharacterAction::Gather);
 	}
 #endif
+}
+
+void ALIPlayerController::UpdateAmbience()
+{
+	// Birds from dawn to dusk, crickets through the night, crossfading over an hour or so either side.
+	const ALIGameState* State = GetWorld() ? GetWorld()->GetGameState<ALIGameState>() : nullptr;
+	const float Hour = State ? State->GetTimeOfDayHours() : 12.f;
+	const float Day = FMath::Clamp((Hour - 5.f) / 1.2f, 0.f, 1.f) * FMath::Clamp((20.5f - Hour) / 1.2f, 0.f, 1.f);
+	const float Night = 1.f - FMath::Clamp((Hour - 4.5f) / 1.2f, 0.f, 1.f) * FMath::Clamp((21.f - Hour) / 1.2f, 0.f, 1.f);
+	const float Menu = IsSettingsMenuOpen() ? 0.3f : 1.f;
+	auto Fade = [](UAudioComponent* Audio, float Volume)
+	{
+		if (Audio)
+		{
+			Audio->AdjustVolume(0.5f, FMath::Max(Volume, 0.001f));
+		}
+	};
+	Fade(BirdsAudio, 0.45f * Day * Menu);
+	Fade(CricketsAudio, 0.35f * Night * Menu);
+	Fade(WindAudio, 0.22f * Menu);
 }

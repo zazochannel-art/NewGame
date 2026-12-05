@@ -107,4 +107,7 @@ private:
 	float LegPhase = 0.f;
 	float PeckTimer = 0.f;
 	float PeckAmount = 0.f;
+	float CallTimer = 0.f;
+	bool bRunningLook = false;
+	void PlayCall(float Pitch);
 };

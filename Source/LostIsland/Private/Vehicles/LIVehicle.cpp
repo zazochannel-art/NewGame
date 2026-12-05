@@ -1,6 +1,8 @@
 // Copyright LOST ISLAND Team. All Rights Reserved.
 
 #include "Vehicles/LIVehicle.h"
+#include "Audio/LIAudio.h"
+#include "Components/AudioComponent.h"
 
 #include "Character/LICharacter.h"
 #include "Core/LIGameMode.h"
@@ -165,6 +167,7 @@ void ALIVehicle::BeginPlay()
 	// Mass and balance on every machine: clients simulate too (replicated physics corrects them).
 	Chassis->SetMassOverrideInKg(NAME_None, Mass, true);
 	Chassis->SetCenterOfMass(CenterOfMassOffset);
+	EngineAudio = LIAudio::MakeLoop(this, Chassis, TEXT("engine_loop"), 4500.f);
 	if (HasAuthority())
 	{
 		Chassis->SetSimulatePhysics(true);
@@ -635,6 +638,7 @@ void ALIVehicle::ServerReset_Implementation()
 void ALIVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateEngineSound(DeltaSeconds);
 
 	if (HasAuthority() && Driver && Driver->IsDead())
 	{
@@ -1778,3 +1782,29 @@ ALIOffroader::ALIOffroader()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+void ALIVehicle::UpdateEngineSound(float DeltaSeconds)
+{
+	if (!EngineAudio)
+	{
+		return;
+	}
+	// Running while someone is at the wheel. Revs follow road speed, the note gets louder and rougher on the throttle.
+	const bool bRunning = Driver != nullptr;
+	if (bRunning && !EngineAudio->IsPlaying())
+	{
+		EngineAudio->FadeIn(0.4f, 0.5f);
+	}
+	else if (!bRunning && EngineAudio->IsPlaying() && !EngineAudio->bIsFadingOut)
+	{
+		EngineAudio->FadeOut(0.6f, 0.f);
+	}
+	if (!bRunning)
+	{
+		return;
+	}
+	EngineLoad = FMath::FInterpTo(EngineLoad, FMath::Abs(ThrottleInput), DeltaSeconds, 4.f);
+	const float Revs = FMath::Clamp(FMath::Abs(GetSpeedKmh()) / FMath::Max(MaxSpeedKmh, 10.f), 0.f, 1.f);
+	EngineAudio->SetPitchMultiplier(0.75f + Revs * 1.15f + EngineLoad * 0.2f);
+	EngineAudio->SetVolumeMultiplier(0.45f + EngineLoad * 0.45f);
+}

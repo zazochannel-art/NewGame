@@ -6,6 +6,7 @@
 #include "Visuals/LILowPolyMesh.h"
 #include "Visuals/LIVisualAssets.h"
 #include "World/LIDebris.h"
+#include "Audio/LIAudio.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -213,6 +214,10 @@ void ALIFence::ApplyBroken(const FVector& Velocity)
 			continue;
 		}
 		Bay.bShown = false;
+		if (bDebris && Bay.Box)
+		{
+			LIAudio::PlayAt(this, TEXT("wood_smash"), Bay.Box->GetComponentLocation(), 1.f, FMath::FRandRange(0.9f, 1.1f), 4000.f);
+		}
 		if (Bay.Box)
 		{
 			Bay.Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
