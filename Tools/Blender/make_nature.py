@@ -11,7 +11,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from li_blender import Model, R, S, T, make_material, run  # noqa: E402
-from mathutils import Vector  # noqa: E402
+import bmesh  # noqa: E402
+from mathutils import Vector, noise  # noqa: E402
 
 SEED = 7341
 
@@ -180,18 +181,42 @@ def tree_birch(name, rng):
 
 # ---------------------------------------------------------------- rocks (~1.7 m wide, fitted in game)
 
+def _rock_shape(m, rng, centre, scale, mat, top, alt, cuts, top_z=0.8):
+    """A weathered stone: a dense sphere roughened with layered noise, sliced by a few fracture planes (flat broken
+    faces with crisp edges) and banded by faint horizontal strata, so it reads as rock rather than a smooth lump."""
+    res = bmesh.ops.create_icosphere(m.bm, subdivisions=4, radius=1.0, matrix=T(*centre) @ R(rng.uniform(0, 360)) @ S(*scale))
+    verts = res["verts"]
+    seed = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), rng.uniform(-50, 50)))
+    c = Vector(centre)
+    planes = []
+    for _ in range(cuts):  # fracture planes: a random outward normal, cutting 8-22 % into the stone
+        n = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.uniform(-0.2, 1.0))).normalized()
+        reach = Vector((abs(n.x) * scale[0], abs(n.y) * scale[1], abs(n.z) * scale[2])).length
+        planes.append((n, reach * rng.uniform(0.78, 0.92)))
+    for v in verts:
+        d = v.co - c
+        p = Vector((d.x / scale[0], d.y / scale[1], d.z / scale[2])) * 1.6 + seed
+        bump = noise.fractal(p, 0.6, 2.2, 4) * 0.09 + noise.noise(p * 4.0) * 0.025
+        strata = math.sin(d.z / max(scale[2], 0.01) * 9.0 + seed.x) * 0.018
+        v.co = c + d * (1.0 + bump + strata)
+        for n, dist in planes:  # push anything beyond a fracture plane back onto it
+            over = (v.co - c).dot(n) - dist
+            if over > 0.0:
+                v.co -= n * over
+    return m._finish(verts, mat, 0.0, top=top, top_z=top_z, alt=alt)
+
+
 def rock(name, rng, scale, moss):
     m = Model(name, rng)
-    faces = m.blob(T(0, 0, scale[2] * 0.55) @ R(rng.uniform(0, 360)) @ S(*scale), M["rock"], 0.2, 2,
-                   top=M["moss"] if moss else M["rock_light"], top_z=0.8, alt=M["rock_light"])
-    verts = {v for f in faces for v in f.verts}
+    faces = _rock_shape(m, rng, (0, 0, scale[2] * 0.55), scale, M["rock"], M["moss"] if moss else M["rock_light"],
+                        M["rock_dark"], cuts=rng.randint(4, 6), top_z=0.78 if moss else 0.85)
     floor = scale[2] * 0.2  # flatten the underside so it sits on the ground
-    for v in verts:
+    side = (scale[0] * 0.82, scale[1] * 0.3, scale[2] * 0.25)
+    faces |= _rock_shape(m, rng, side, (scale[0] * 0.36, scale[1] * 0.33, scale[2] * 0.3), M["rock_dark"],
+                         M["rock"], None, cuts=3)
+    for v in {v for f in faces for v in f.verts}:
         v.co.z = max(v.co.z, floor) - floor
-    m.blob(T(scale[0] * 0.8, scale[1] * 0.3, scale[2] * 0.25) @ S(scale[0] * 0.38, scale[1] * 0.35, scale[2] * 0.32),
-           M["rock_dark"], 0.18, 1)
     return m.build()
-
 
 def pebble(name, rng):
     """A small flat stone, modelled 1 m across (the game scales it like the old 1 m sphere)."""
@@ -216,8 +241,8 @@ def bush(name, rng, lumps):
         z = r * 0.8 + rng.uniform(0.0, 0.35) * (1 - dist)
         mat = M["bush_sun"] if z > 0.55 else (M["bush_dark"] if z < 0.3 else M["bush"])
         c = Vector((math.cos(angle) * dist, math.sin(angle) * dist, z))
-        m.blob(T(*c) @ S(r * 0.85, r * 0.85, r * 0.72), M["bush_dark"] if mat is not M["bush_sun"] else M["bush"], 0.3, 1)
-        _leaves(m, rng, c, (r * 0.85, r * 0.85, r * 0.72), 0.14, 0.9, M["bush_sun"], M["bush"], M["bush_dark"], count=18)
+        m.blob(T(*c) @ S(r * 0.7, r * 0.7, r * 0.6), M["bush_dark"] if mat is M["bush_dark"] else M["bush"], 0.3, 1)
+        _leaves(m, rng, c, (r * 0.7, r * 0.7, r * 0.6), 0.19, 0.9, M["bush_sun"], M["bush"], M["bush_dark"], count=22)
     return m.build()
 
 
@@ -232,12 +257,12 @@ def grass(name, rng, blades):
         side = Vector((-math.sin(yaw + 1.2), math.cos(yaw + 1.2), 0))
         height = rng.uniform(0.18, 0.5)
         width = rng.uniform(0.012, 0.026)
-        mid = base + lean * 0.3 + Vector((0, 0, height * 0.45))
-        upper = base + lean * 0.7 + Vector((0, 0, height * 0.8))
+        mid = base + lean * 0.15 + Vector((0, 0, height * 0.45))  # bends more toward the tip, like a real blade
+        upper = base + lean * 0.5 + Vector((0, 0, height * 0.82))
         m.tri_strip([base - side * width, base + side * width, mid - side * width * 0.8, mid + side * width * 0.8],
                     M["grass"])
         m.tri_strip([mid - side * width * 0.8, mid + side * width * 0.8, upper - side * width * 0.5,
-                     upper + side * width * 0.5, base + lean + Vector((0, 0, height))], M["grass_tip"])
+                     upper + side * width * 0.5, base + lean * 1.25 + Vector((0, 0, height * 0.94))], M["grass_tip"])
     return m.build()
 
 
