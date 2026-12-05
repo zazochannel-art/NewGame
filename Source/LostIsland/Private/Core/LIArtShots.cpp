@@ -15,6 +15,7 @@
 #include "UnrealClient.h"
 #include "Vehicles/LIFuelPump.h"
 #include "Vehicles/LIVehicle.h"
+#include "World/LIFarmAnimal.h"
 
 void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 {
@@ -47,6 +48,17 @@ void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 	{
 		if (It->IsA<ALIGrainSilo>() || It->IsA<ALIMaterialDepot>() || It->IsA<ALIFuelPump>() || It->IsA<ALIVehicle>())
 		{
+			Shots->Targets.Add(*It);
+		}
+	}
+	// One of each farm animal, held still for the photo.
+	TSet<ELIAnimalSpecies> Species;
+	for (TActorIterator<ALIFarmAnimal> It(World); It; ++It)
+	{
+		It->CustomTimeDilation = 0.f;
+		if (!Species.Contains(It->GetSpecies()))
+		{
+			Species.Add(It->GetSpecies());
 			Shots->Targets.Add(*It);
 		}
 	}
@@ -96,7 +108,7 @@ void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 		Target->GetActorBounds(false, Origin, Extent);
 		// Three-quarter view of the front (+X), a little from above.
 		const FVector Dir = Target->GetActorRotation().RotateVector(FRotator(18.f, 38.f, 0.f).Vector());
-		const float Distance = FMath::Max(Extent.Size(), 300.f) * 2.1f;
+		const float Distance = FMath::Max(Extent.Size(), Target->IsA<ALIFarmAnimal>() ? 60.f : 300.f) * 2.1f;
 		const FVector Location = Origin + Dir * Distance;
 		Camera->SetActorLocationAndRotation(Location, (Origin - Location).Rotation());
 		SetViewTarget(Camera);

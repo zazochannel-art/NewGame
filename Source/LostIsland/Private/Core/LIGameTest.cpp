@@ -26,6 +26,7 @@
 #include "Vehicles/LIVehicle.h"
 #include "Vehicles/LIVehicleDealer.h"
 #include "World/LICampfire.h"
+#include "World/LIFarmAnimal.h"
 #include "World/LIIslandGenerator.h"
 
 #include "Components/BoxComponent.h"
@@ -72,6 +73,8 @@ namespace LIGameTestPrivate
 		TWeakObjectPtr<ALIDumpTruck> DumpTruck;
 		TWeakObjectPtr<ALIVehicle> Refuelled;
 		TWeakObjectPtr<ALIConstructionSite> Site;
+		TWeakObjectPtr<ALIFarmAnimal> Animal;
+		FVector AnimalStart = FVector::ZeroVector;
 		FVector LaneStart = FVector::ZeroVector;
 		FRotator LaneFacing = FRotator::ZeroRotator;
 		float LaneSeconds = 10.f;
@@ -581,6 +584,37 @@ void ALIPlayerController::LIGameTest(int32 bQuitWhenDone, const FString& Mode)
 				Truck->DevToggleTool();
 			}
 			return Loads == Run->Before + 1 && Truck && Truck->GetCargo() == ELIBuildMaterial::None;
+		});
+
+		// ---- Farm animals: they are there, and a cow runs off when someone walks up to it ----
+		Add(TEXT("Farm animals"), 3.f, [Run, World, GetOut, StandAt](FString& Detail)
+		{
+			GetOut();
+			Run->Before = 0;
+			for (TActorIterator<ALIFarmAnimal> It(World); It; ++It)
+			{
+				++Run->Before;
+				if (!Run->Animal.IsValid() && It->GetSpecies() == ELIAnimalSpecies::Cow)
+				{
+					Run->Animal = *It;
+				}
+			}
+			ALIFarmAnimal* Cow = Run->Animal.Get();
+			if (!Cow)
+			{
+				return false;
+			}
+			Run->AnimalStart = Cow->GetActorLocation();
+			StandAt(Run->AnimalStart + Cow->GetActorForwardVector() * 180.f, Run->AnimalStart);
+			return true;
+		}, [Run, Shot](FString& Detail)
+		{
+			ALIFarmAnimal* Cow = Run->Animal.Get();
+			Shot(TEXT("farm_animals"));
+			const float Moved = Cow ? FVector::Dist2D(Cow->GetActorLocation(), Run->AnimalStart) : 0.f;
+			Detail = FString::Printf(TEXT("%d animals, the cow ran %.0f cm (fleeing: %s)"), Run->Before, Moved,
+				Cow && Cow->IsFleeing() ? TEXT("yes") : TEXT("no"));
+			return Run->Before >= 13 && Moved > 150.f;
 		});
 
 		// ---- Languages and menu ----
