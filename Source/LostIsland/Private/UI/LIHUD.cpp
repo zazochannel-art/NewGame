@@ -134,7 +134,11 @@ void ALIHUD::DrawGameHUD()
 		const float Rain = GameState->GetRainAmount();
 		const FString Weather = Rain > 0.6f ? TEXT("   ") + LOCTEXT("HeavyRain", "Heavy rain (crops grow faster, roads slippery)").ToString()
 			: Rain > 0.15f ? TEXT("   ") + LOCTEXT("Rain", "Rain (crops grow faster)").ToString() : FString();
-		DrawText(Clock + Weather, PromptColor, 24.f, 20.f, GEngine ? GEngine->GetMediumFont() : nullptr, 1.f);
+		UFont* InfoFont = GEngine ? GEngine->GetMediumFont() : nullptr;
+		float CW = 0.f, CH = 0.f;
+		GetTextSize(Clock + Weather, CW, CH, InfoFont, 1.f);
+		DrawPanel(14.f, 12.f, CW + 22.f, CH + 14.f);
+		DrawText(Clock + Weather, PromptColor, 24.f, 19.f, InfoFont, 1.f);
 		if (GameState->IsFarmEconomyEnabled())
 		{
 			FString Farm = FText::Format(LOCTEXT("FarmMoney", "Coins: {0}      Grain: {1} kg"), LIInt(FMath::Max(GameState->GetMoney(), 0)), LIInt(GameState->GetGrainKg())).ToString();
@@ -144,7 +148,10 @@ void ALIHUD::DrawGameHUD()
 			}
 			// Today's grain market: price per 100 kg and the forecast for tomorrow.
 			Farm += TEXT("      ") + FText::Format(LOCTEXT("GrainPrice", "Grain price: {0} / 100 kg ({1})"), LIInt(GameState->GetGrainValue(100)), GameState->GetMarketTrendText()).ToString();
-			DrawText(Farm, FLinearColor(1.f, 0.85f, 0.35f, 1.f), 24.f, 46.f, GEngine ? GEngine->GetMediumFont() : nullptr, 1.f);
+			float FW = 0.f, FH = 0.f;
+			GetTextSize(Farm, FW, FH, InfoFont, 1.f);
+			DrawPanel(14.f, 32.f + CH, FW + 22.f, FH + 12.f);
+			DrawText(Farm, FLinearColor(1.f, 0.85f, 0.35f, 1.f), 24.f, 38.f + CH, InfoFont, 1.f);
 		}
 	}
 
@@ -153,7 +160,7 @@ void ALIHUD::DrawGameHUD()
 	{
 		if (Survival->IsCold() && !Survival->IsDead())
 		{
-			const float Spacing = BarSize.Y + 10.f;
+			const float Spacing = BarSize.Y + 14.f;
 			DrawText(LOCTEXT("Cold", "COLD - get to a fire or under a roof").ToString(), ThirstColor,
 				24.f, Canvas->ClipY - 24.f - Spacing * 5.f - 24.f, GEngine ? GEngine->GetSmallFont() : nullptr, 1.f);
 		}
@@ -256,7 +263,7 @@ void ALIHUD::DrawVehicleHUD(const ALIVehicle* Vehicle)
 	GetTextSize(Speed, SW, SH, BigFont, 2.f);
 	const float Right = Canvas->ClipX - 40.f;
 	const float Bottom = Canvas->ClipY - 40.f;
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), Right - 190.f, Bottom - 110.f, 190.f, 110.f);
+	DrawPanel(Right - 190.f, Bottom - 110.f, 190.f, 110.f);
 	DrawText(Speed, FLinearColor::White, Right - 70.f - SW, Bottom - 100.f, BigFont, 2.f);
 	DrawText(LOCTEXT("Kmh", "km/h").ToString(), PromptColor, Right - 62.f, Bottom - 52.f, Font, 1.f);
 	const FString Name = Vehicle->GetDisplayName().ToString();
@@ -269,7 +276,7 @@ void ALIHUD::DrawVehicleHUD(const ALIVehicle* Vehicle)
 		const FLinearColor Gauge = Fraction < 0.15f ? FLinearColor(0.9f, 0.15f, 0.1f)
 			: Fraction < 0.35f ? FLinearColor(1.f, 0.7f, 0.15f) : FLinearColor(0.3f, 0.85f, 0.35f);
 		const float GaugeTop = Bottom - 134.f;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), Right - 190.f, GaugeTop, 190.f, 20.f);
+		DrawPanel(Right - 190.f, GaugeTop, 190.f, 20.f, 0.55f, 3.f);
 		DrawRect(Gauge, Right - 140.f, GaugeTop + 5.f, 132.f * Fraction, 10.f);
 		const FString FuelLabel = Fraction <= 0.f ? LOCTEXT("FuelEmpty", "EMPTY").ToString()
 			: FText::Format(LOCTEXT("FuelLitres", "{0} L"), LIInt(FMath::RoundToInt(Vehicle->GetFuel()))).ToString();
@@ -335,7 +342,7 @@ void ALIHUD::DrawSurvivalBars(const ALICharacter* Character)
 	}
 
 	const float X = 24.f;
-	const float Spacing = BarSize.Y + 10.f;
+	const float Spacing = BarSize.Y + 14.f;
 	float Y = Canvas->ClipY - 24.f - Spacing * 4.f;
 
 	const FString AirLabel = LOCTEXT("BarAir", "AIR").ToString();
@@ -350,11 +357,14 @@ void ALIHUD::DrawSurvivalBars(const ALICharacter* Character)
 	{
 		float LW = 0.f, LH = 0.f;
 		GetTextSize(*Label, LW, LH, GEngine ? GEngine->GetSmallFont() : nullptr, 1.f);
-		BarLabelWidth = FMath::Max(BarLabelWidth, LW + 10.f);
+		BarLabelWidth = FMath::Max(BarLabelWidth, LW + 22.f);
 	}
 
 	// Breath only shows while it is being used (under water) or refilling.
 	const float BreathPercent = Survival->GetBreathPercent();
+	// One card behind the bars (it grows upward when the breath bar shows).
+	const float Extra = BreathPercent < 0.999f ? Spacing : 0.f;
+	DrawPanel(X - 12.f, Y - 11.f - Extra, BarLabelWidth + BarSize.X + 62.f, Spacing * 4.f + 8.f + Extra);
 	if (BreathPercent < 0.999f)
 	{
 		DrawBar(X, Y - Spacing, BreathPercent, BreathPercent > 0.f ? ThirstColor : HealthColor, AirLabel);
@@ -374,10 +384,47 @@ void ALIHUD::DrawBar(float X, float Y, float Percent, const FLinearColor& Color,
 {
 	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
 	const float LabelWidth = BarLabelWidth;
+	const float Pct = FMath::Clamp(Percent, 0.f, 1.f);
+	float TW = 0.f, TH = 0.f;
+	GetTextSize(Label, TW, TH, Font, 1.f);
+	const float BarY = Y + (TH - BarSize.Y) * 0.5f; // the bar is centred on its label
 
-	DrawText(Label, FLinearColor::White, X, Y - 1.f, Font, 1.f);
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), X + LabelWidth, Y, BarSize.X, BarSize.Y);
-	DrawRect(Color, X + LabelWidth + 1.f, Y + 1.f, (BarSize.X - 2.f) * FMath::Clamp(Percent, 0.f, 1.f), BarSize.Y - 2.f);
+	// Colour key, label, slim track with a two-tone fill (lighter upper half), and the value on the right.
+	DrawRect(Color, X, BarY + 1.f, 3.f, BarSize.Y - 2.f);
+	DrawText(Label, FLinearColor(1.f, 1.f, 1.f, 0.85f), X + 9.f, Y, Font, 1.f);
+	const float TrackX = X + LabelWidth;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), TrackX, BarY, BarSize.X, BarSize.Y);
+	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.06f), TrackX, BarY, BarSize.X, 1.f);
+	const float FillW = BarSize.X * Pct;
+	if (FillW > 0.5f)
+	{
+		const FLinearColor Low = Pct < 0.2f ? FLinearColor::LerpUsingHSV(Color, FLinearColor(1.f, 0.2f, 0.15f), 0.5f) : Color;
+		DrawRect(Low * FLinearColor(0.88f, 0.88f, 0.88f, 1.f), TrackX, BarY, FillW, BarSize.Y);
+		DrawRect(FLinearColor::LerpUsingHSV(Low, FLinearColor::White, 0.08f), TrackX, BarY, FillW, BarSize.Y * 0.5f);
+	}
+	const FString Value = FString::Printf(TEXT("%d"), FMath::RoundToInt(Pct * 100.f));
+	float VW = 0.f, VH = 0.f;
+	GetTextSize(Value, VW, VH, Font, 1.f);
+	DrawText(Value, FLinearColor(1.f, 1.f, 1.f, 0.7f), TrackX + BarSize.X + 34.f - VW, Y, Font, 1.f);
+}
+
+void ALIHUD::DrawPanel(float X, float Y, float W, float H, float Alpha, float Corner)
+{
+	// Three rects that do not overlap (so the translucency is even) leave the four corners cut.
+	const float C = FMath::Clamp(Corner, 0.f, FMath::Min(W, H) * 0.5f);
+	const FLinearColor Fill(0.03f, 0.035f, 0.04f, Alpha);
+	DrawRect(Fill, X + C, Y, W - 2.f * C, H);
+	DrawRect(Fill, X, Y + C, C, H - 2.f * C);
+	DrawRect(Fill, X + W - C, Y + C, C, H - 2.f * C);
+	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.08f), X + C, Y, W - 2.f * C, 1.f); // faint rim catching the light
+}
+
+void ALIHUD::DrawFrame(float X, float Y, float W, float H, const FLinearColor& Color, float Thickness)
+{
+	DrawRect(Color, X, Y, W, Thickness);
+	DrawRect(Color, X, Y + H - Thickness, W, Thickness);
+	DrawRect(Color, X, Y + Thickness, Thickness, H - 2.f * Thickness);
+	DrawRect(Color, X + W - Thickness, Y + Thickness, Thickness, H - 2.f * Thickness);
 }
 
 void ALIHUD::DrawInventoryPanel(const ALICharacter* Character)
@@ -555,12 +602,15 @@ void ALIHUD::DrawHotbar(const ALICharacter* Character)
 	{
 		const float X = StartX + Index * (Size + Gap);
 		const bool bSelected = Index == Character->GetSelectedHotbarSlot();
-		if (bSelected)
+		if (Index == 0)
 		{
-			DrawRect(FLinearColor(1.f, 0.85f, 0.35f, 0.95f), X - 3.f, Y - 3.f, Size + 6.f, Size + 6.f); // gold frame
+			DrawPanel(StartX - 8.f, Y - 8.f, TotalW + 16.f, Size + 16.f, 0.45f, 5.f); // one card behind the whole bar
 		}
-		DrawRect(FLinearColor(0.05f, 0.04f, 0.03f, bSelected ? 0.9f : 0.65f), X, Y, Size, Size);
-		DrawText(FString::FromInt(Index + 1), FLinearColor(1.f, 1.f, 1.f, 0.6f), X + 4.f, Y + 2.f, SmallFont, 1.f);
+		// Slot: a faint glass tile with a thin rim; the selected one is lit and framed in the accent colour.
+		DrawRect(bSelected ? FLinearColor(1.f, 0.86f, 0.5f, 0.16f) : FLinearColor(1.f, 1.f, 1.f, 0.05f), X, Y, Size, Size);
+		DrawFrame(X, Y, Size, Size, bSelected ? FLinearColor(1.f, 0.82f, 0.38f, 0.95f) : FLinearColor(1.f, 1.f, 1.f, 0.12f), bSelected ? 2.f : 1.f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), X + 3.f, Y + 3.f, 14.f, 14.f); // key badge
+		DrawText(FString::FromInt(Index + 1), bSelected ? FLinearColor(1.f, 0.86f, 0.45f) : FLinearColor(1.f, 1.f, 1.f, 0.65f), X + 6.f, Y + 2.f, SmallFont, 1.f);
 
 		const FLIInventorySlot& Slot = Slots[Index];
 		if (Slot.IsEmpty())

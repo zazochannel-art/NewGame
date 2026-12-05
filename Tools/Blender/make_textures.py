@@ -135,7 +135,22 @@ def water():
     save("T_LI_Water_N", normal_map(swell * 1.0 + chop * 0.35, 10.0), color=False)
 
 
+def detail():
+    """Fine all-purpose surface bumps for models (painted wood, plaster, metal, cloth, fur)."""
+    bumps = fbm(16, 5) + periodic(128) * 0.35 + periodic(256) * 0.25
+    save("T_LI_Detail_N", normal_map(bumps, 3.0), color=False)
+
+
+def grain():
+    """Wood grain: fine fibres running along the image V axis, wavy and uneven."""
+    x = np.arange(SIZE)[None, :] / SIZE
+    warp = fbm(4, 3)
+    rings = 0.5 + 0.5 * np.sin(2 * np.pi * (24 * x + 2.5 * warp))
+    fibres = np.repeat(periodic(256)[:1, :], SIZE, axis=0) * 0.5 + periodic(64) * 0.15
+    save("T_LI_Grain_N", normal_map(rings * 0.6 + fibres, 2.5), color=False)
+
+
 os.makedirs(OUT, exist_ok=True)
-for paint in (grass, forest_floor, rock, sand, macro, water):
+for paint in (grass, forest_floor, rock, sand, macro, water, detail, grain):
     paint()
 print("LITextures DONE")

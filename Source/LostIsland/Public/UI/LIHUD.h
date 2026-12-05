@@ -34,6 +34,10 @@ protected:
 	void DrawVehicleHUD(const class ALIVehicle* Vehicle);
 	void DrawSurvivalBars(const class ALICharacter* Character);
 	void DrawBar(float X, float Y, float Percent, const FLinearColor& Color, const FString& Label);
+	/** Translucent dark panel with softly cut corners and a faint rim (the modern HUD's cards). */
+	void DrawPanel(float X, float Y, float W, float H, float Alpha = 0.55f, float Corner = 4.f);
+	/** Thin outline inside a box. */
+	void DrawFrame(float X, float Y, float W, float H, const FLinearColor& Color, float Thickness = 1.f);
 	/** Width of the label column in front of the survival bars (measured each frame from the translated labels). */
 	float BarLabelWidth = 70.f;
 	void DrawInventoryPanel(const class ALICharacter* Character);
@@ -49,22 +53,22 @@ protected:
 	float InventorySlotSize = 72.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "LostIsland|HUD")
-	FLinearColor HealthColor = FLinearColor(0.80f, 0.15f, 0.12f, 1.f);
+	FLinearColor HealthColor = FLinearColor(0.88f, 0.28f, 0.26f, 1.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "LostIsland|HUD")
-	FLinearColor HungerColor = FLinearColor(0.85f, 0.55f, 0.15f, 1.f);
+	FLinearColor HungerColor = FLinearColor(0.95f, 0.64f, 0.24f, 1.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "LostIsland|HUD")
-	FLinearColor ThirstColor = FLinearColor(0.20f, 0.55f, 0.90f, 1.f);
+	FLinearColor ThirstColor = FLinearColor(0.30f, 0.64f, 0.95f, 1.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "LostIsland|HUD")
-	FLinearColor StaminaColor = FLinearColor(0.35f, 0.80f, 0.30f, 1.f);
+	FLinearColor StaminaColor = FLinearColor(0.50f, 0.84f, 0.40f, 1.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "LostIsland|HUD")
 	FLinearColor ExhaustedColor = FLinearColor(0.45f, 0.45f, 0.45f, 1.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "LostIsland|HUD")
-	FVector2D BarSize = FVector2D(220.f, 14.f);
+	FVector2D BarSize = FVector2D(140.f, 8.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "LostIsland|HUD")
 	FLinearColor PromptColor = FLinearColor(1.f, 0.95f, 0.8f, 1.f);

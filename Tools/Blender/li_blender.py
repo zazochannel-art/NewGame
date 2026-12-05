@@ -208,7 +208,7 @@ def render_preview(objects, path, upscale=None, view_yaw=0.0, grouped=False, bas
     bpy.data.objects.remove(cam)
 
 
-def run(tag, file_stem, build_all, upscale=None, view_yaw=0.0, grouped=False, base_z=1.0):
+def run(tag, file_stem, build_all, upscale=None, view_yaw=0.0, grouped=False, base_z=1.0, vertex_colors=False):
     """Clears the scene, builds the models, optionally renders a preview (--preview) and exports Export/<stem>.glb."""
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     for obj in list(bpy.data.objects):
@@ -221,5 +221,6 @@ def run(tag, file_stem, build_all, upscale=None, view_yaw=0.0, grouped=False, ba
     if "--preview" in args:
         render_preview(objects, os.path.join(OUT, file_stem + "_preview.png"), upscale, view_yaw, grouped, base_z)
     glb = os.path.join(OUT, file_stem + ".glb")
-    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=False, export_apply=True)
+    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=False, export_apply=True,
+                              export_vertex_color="ACTIVE" if vertex_colors else "MATERIAL")
     print("%s DONE %s" % (tag, glb))

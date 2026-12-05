@@ -591,6 +591,41 @@ return saturate(edge + band * 1.4);
 			return nullptr;
 		}
 
+		// No visible tiling: the same textures again at a larger, unrelated scale (x 1/3.4), mixed in a little up close
+		// and more with distance, so a field or hillside never shows a repeating grid.
+		UMaterialExpressionTextureCoordinate* FarUV = AddExpression<UMaterialExpressionTextureCoordinate>(Material, -1400, -1500);
+		UMaterialExpressionPixelDepth* Depth = AddExpression<UMaterialExpressionPixelDepth>(Material, -1100, -1600);
+		UMaterialExpressionCustom* Mix = AddExpression<UMaterialExpressionCustom>(Material, -600, -1200);
+		if (FarUV && Depth && Mix)
+		{
+			FarUV->UTiling = Tiling / 3.4f;
+			FarUV->VTiling = Tiling / 3.4f;
+			UMaterialExpression* FarSamples[4];
+			bool bFar = true;
+			for (int32 Index = 0; Index < 4 && bFar; ++Index)
+			{
+				FarSamples[Index] = AddTextureSample(Material, Colors[Index], FarUV, -1100, -1500 - Index * 250);
+				bFar = FarSamples[Index] != nullptr;
+			}
+			UMaterialExpression* FarColor = bFar ? BlendByVertexColor(Material, VertexColor, FarSamples, -800, -1400) : nullptr;
+			if (FarColor)
+			{
+				Mix->Description = TEXT("LI anti-tiling");
+				Mix->OutputType = CMOT_Float3;
+				Mix->Code = TEXT("return lerp(Near, Far, 0.25 + 0.5 * saturate((D - 800.0) / 6000.0));");
+				Mix->Inputs.Reset();
+				for (const TPair<const TCHAR*, UMaterialExpression*>& Pin : { TPair<const TCHAR*, UMaterialExpression*>(TEXT("Near"), BaseColor),
+					TPair<const TCHAR*, UMaterialExpression*>(TEXT("Far"), FarColor), TPair<const TCHAR*, UMaterialExpression*>(TEXT("D"), Depth) })
+				{
+					FCustomInput Input;
+					Input.InputName = Pin.Key;
+					Input.Input.Connect(0, Pin.Value);
+					Mix->Inputs.Add(Input);
+				}
+				BaseColor = Mix;
+			}
+		}
+
 		// Break up tiling with a large, slow brightness variation.
 		if (UTexture* Macro = ULIVisualAssets::LoadOptional<UTexture>(Assets.MacroVariationTexture))
 		{

@@ -84,7 +84,12 @@ ALICharacter::ALICharacter()
 	CameraBoom->SocketOffset = FVector(0.f, 0.f, 40.f);
 	CameraBoom->bUsePawnControlRotation = true;
 	CameraBoom->bEnableCameraLag = true;
-	CameraBoom->CameraLagSpeed = 12.f;
+	CameraBoom->CameraLagSpeed = 10.f;
+	// Smooth follow: a little rotation lag and a capped lag distance, so fast turns and bumps never jerk the view.
+	CameraBoom->bEnableCameraRotationLag = true;
+	CameraBoom->CameraRotationLagSpeed = 20.f;
+	CameraBoom->CameraLagMaxDistance = 120.f;
+	CameraBoom->ProbeSize = 16.f;
 
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);

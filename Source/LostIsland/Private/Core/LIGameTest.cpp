@@ -655,15 +655,20 @@ void ALIPlayerController::LIGameTest(int32 bQuitWhenDone, const FString& Mode)
 			GetOut();
 			ALIFence* Fence = First<ALIFence>(World);
 			Run->Fence = Fence;
-			// Out through the last bay of the north fence line, from inside the pasture (the brick depot blocks the road side).
-			return Fence && Ram(Fence->GetActorLocation() + Fence->GetActorForwardVector() * (Fence->GetLength() - 106.f),
+			// Out through the third bay of the north fence line, from inside the pasture (the brick depot blocks the road side;
+			// the last bay is too close to the east fence, which the pickup scrapes and glances off).
+			return Fence && Ram(Fence->GetActorLocation() + Fence->GetActorForwardVector() * (Fence->GetLength() - 320.f),
 				Fence->GetActorRightVector(), 700.f);
 		}, [Run, Shot, StopRam](FString& Detail)
 		{
 			ALIFence* Fence = Run->Fence.Get();
 			Shot(TEXT("fence_smashed"));
+			const ALIVehicle* Pickup = Run->Refuelled.Get();
+			const FVector PickupLocal = Fence && Pickup ? Fence->GetActorTransform().InverseTransformPosition(Pickup->GetActorLocation()) : FVector::ZeroVector;
+			const float PickupKmh = Pickup ? Pickup->GetSpeedKmh() : -1.f;
 			StopRam();
-			Detail = FString::Printf(TEXT("%d of %d bays broken"), Fence ? Fence->GetBrokenBayCount() : -1, Fence ? Fence->GetBayCount() : 0);
+			Detail = FString::Printf(TEXT("%d of %d bays broken (pickup at %s in fence space, %.0f km/h)"), Fence ? Fence->GetBrokenBayCount() : -1,
+				Fence ? Fence->GetBayCount() : 0, *PickupLocal.ToCompactString(), PickupKmh);
 			return Fence && Fence->GetBrokenBayCount() > 0;
 		});
 		// A still look at the gap while the rails are still lying about (the drive-through shot is all motion blur).
