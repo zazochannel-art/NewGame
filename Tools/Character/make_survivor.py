@@ -124,11 +124,11 @@ def face_sculpt(p, n):
     d += 0.40 * gauss((ax - 4.5) ** 2 + (z - EYE_Z + 2.4) ** 2, 1.5)                       # cheekbones
     d -= 0.20 * gauss((ax - 4.4) ** 2 + (z - MOUTH_Z - 0.4) ** 2, 1.2)                     # under the cheekbones
     lips = smooth(2.9, 1.3, ax)
-    d += 0.55 * gauss((z - MOUTH_Z - 0.5) ** 2, 0.40) * lips                               # upper lip
-    d += 0.70 * gauss((z - MOUTH_Z + 0.58) ** 2, 0.46) * lips                              # lower lip
+    d += 0.35 * gauss((z - MOUTH_Z - 0.5) ** 2, 0.40) * lips                               # upper lip
+    d += 0.45 * gauss((z - MOUTH_Z + 0.58) ** 2, 0.46) * lips                              # lower lip
     d -= 0.45 * gauss((z - MOUTH_Z) ** 2, 0.14) * smooth(3.0, 2.1, ax)                     # mouth line
     d -= 0.25 * gauss(ax ** 2 * 0.3 + (z - MOUTH_Z + 1.65) ** 2, 0.45)                     # dip under the lip
-    d += 0.50 * gauss(x * x * 0.5 + (z - CHIN_Z) ** 2, 1.0)                                # chin
+    d += 0.70 * gauss(x * x * 0.3 + (z - CHIN_Z) ** 2, 1.0)                                # chin
     return d * w
 
 
@@ -179,7 +179,7 @@ def sculpt_body(arm, body):
 
     # Smooth away the mannequin's panel grooves (not on the hands and the face).
     bm.normal_update()
-    soft = [v for v in bm.verts if region[v.index] not in ("hand", "head") or (region[v.index] == "head" and v.normal.y > -0.2)]
+    soft = [v for v in bm.verts if region[v.index] not in ("hand", "head") or (region[v.index] == "head" and not (abs(v.co.x) < 4.5 and v.co.y < -8.0))]
     for _ in range(8):
         bmesh.ops.smooth_laplacian_vert(bm, verts=soft, lambda_factor=0.6, lambda_border=0.0, use_x=True, use_y=True,
                                         use_z=True, preserve_volume=True)
@@ -445,6 +445,13 @@ def hair(arm, body):
         for ring in (0.35, 0.65):
             d = Vector((math.sin(a) * ring, 0.1 - 0.45 * math.cos(a) * ring, 0.95))
             sweep(d, 1.3, 2.0)
+    # a solid cap under the clumps so no scalp shows between them
+    for i in range(900):
+        u, w = (i * 0.618034) % 1.0, (i + 0.5) / 900
+        d = Vector((math.cos(2 * math.pi * u) * math.sqrt(1 - (2 * w - 1) ** 2), math.sin(2 * math.pi * u) * math.sqrt(1 - (2 * w - 1) ** 2), 2 * w - 1))
+        if d.z > 0.78 * max(0.0, -d.y) - 0.05 and d.z > -0.45:
+            p, _ = scalp_point(tree, d, 0.1)
+            add_sphere(bm, p, 1.25, 8, 6)
     for c in range(5):                                     # ponytail: five twisted clumps
         phase = 2 * math.pi * c / 5
         pts, radii = [], []
@@ -637,8 +644,8 @@ def bake_ao(obj):
     print("LISurvivor AO baked")
 
 
-def to_metres(arm, body):
-    s = 0.01
+def scale_rig(arm, body, s):
+    """Scales the skeleton and the mesh by s (bones edited, no object scale, so no bone carries a scale)."""
     for o in bpy.context.view_layer.objects:
         o.select_set(o == arm)
     bpy.context.view_layer.objects.active = arm
@@ -705,18 +712,22 @@ def main():
     bpy.ops.object.join()
     mod = body.modifiers.get("Armature") or body.modifiers.new("Armature", "ARMATURE")
     mod.object = arm
-    to_metres(arm, body)
+    scale_rig(arm, body, 0.01)  # the AO bake and the preview camera work in metres
     bake_ao(body)
     print("LISurvivor %d verts, %d triangles" % (len(body.data.vertices), sum(len(p.vertices) - 2 for p in body.data.polygons)))
     if "--preview" in ARGS:
         render_preview()
+    # Back to centimetres and an FBX file in centimetres: Unreal then reads the bind pose with unit bone scale, which
+    # the mannequin's animation (leader pose) needs. A metre file makes Unreal scale every bone by 100.
+    scale_rig(arm, body, 100.0)
+    bpy.context.scene.unit_settings.scale_length = 0.01
     for o in bpy.context.view_layer.objects:
         o.select_set(o in (arm, body))
     bpy.context.view_layer.objects.active = arm
     bpy.ops.export_scene.fbx(filepath=OUT, use_selection=True, object_types={"ARMATURE", "MESH"}, add_leaf_bones=False,
                              primary_bone_axis="Y", secondary_bone_axis="X", armature_nodetype="NULL", bake_anim=False,
                              use_armature_deform_only=False, mesh_smooth_type="FACE", colors_type="LINEAR",
-                             apply_unit_scale=True, global_scale=1.0, apply_scale_options="FBX_SCALE_NONE",
+                             apply_unit_scale=True, global_scale=1.0, apply_scale_options="FBX_SCALE_UNITS",
                              use_mesh_modifiers=False)
     print("LISurvivor DONE %s" % OUT)
 

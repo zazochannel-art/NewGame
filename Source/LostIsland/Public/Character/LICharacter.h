@@ -189,6 +189,13 @@ protected:
 	 *  animated mannequin's bones, one rigid piece per bone, and hides the mannequin. False when the art is missing. */
 	bool AttachCartoonCharacter();
 
+	/** Dresses the animated mannequin as LOST ISLAND's survivor (/Game/Art/Character/SKM_Survivor, Tools/Character):
+	 *  a skinned mesh on the same skeleton that follows the mannequin's pose. False when the art is missing. */
+	bool AttachSurvivorCharacter();
+
+	UPROPERTY(Transient)
+	TObjectPtr<class USkeletalMeshComponent> SurvivorBody;
+
 	UPROPERTY(Transient)
 	TObjectPtr<class UChildActorComponent> RealCharacter;
 

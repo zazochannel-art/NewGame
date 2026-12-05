@@ -1268,6 +1268,13 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 
 	// Real grass meshes (ULIVisualAssets::GrassMeshes) replace the cone blades when present.
 	UStaticMesh* GrassAsset = ULIVisualAssets::PickOptional<UStaticMesh>(ULIVisualAssets::Get().GrassMeshes, Seed);
+	// Modelled flowers (~22 cm, pivot at the stem's foot) and a flat stone (1 m across, pivot at its base) replace the
+	// tinted spheres when the Blender nature pack is imported.
+	UStaticMesh* const FlowerAssets[3] = {
+		ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Nature/SM_Flower_White.SM_Flower_White"))),
+		ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Nature/SM_Flower_Yellow.SM_Flower_Yellow"))),
+		ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Nature/SM_Flower_Pink.SM_Flower_Pink"))) };
+	UStaticMesh* const PebbleAsset = ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Nature/SM_Pebble.SM_Pebble")));
 
 	// Engine cone and sphere: 100 cm, centred pivot. A blade of grass is a thin, leaning cone.
 	auto AddBlade = [&Instances, &Random, GrassAsset](ELIDecoration Kind, const FVector& Ground, float MinHeight, float MaxHeight)
@@ -1286,10 +1293,27 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 		const FVector Center = Ground + Rotation.RotateVector(FVector(0.f, 0.f, Height * 0.5f - 3.f));
 		Instances[static_cast<int32>(Kind)].Add(FTransform(Rotation, Center, Scale));
 	};
-	auto AddRound = [&Instances, &Random](ELIDecoration Kind, const FVector& Center, const FVector& Size)
+	auto AddRound = [&Instances, &Random, PebbleAsset](ELIDecoration Kind, const FVector& Center, const FVector& Size)
 	{
 		const FRotator Rotation(Random.FRandRange(-10.f, 10.f), Random.FRandRange(0.f, 360.f), 0.f);
-		Instances[static_cast<int32>(Kind)].Add(FTransform(Rotation, Center, Size / 100.f));
+		// The modelled stone sits on its base: sink it a little instead of centring it on the ground like the sphere.
+		const FVector Offset = (Kind == ELIDecoration::Pebble && PebbleAsset) ? FVector(0.f, 0.f, -0.1f * Size.Z) : FVector::ZeroVector;
+		Instances[static_cast<int32>(Kind)].Add(FTransform(Rotation, Center + Offset, Size / 100.f));
+	};
+	// A modelled flower stands on the ground; without the art a stem blade carries a round head.
+	auto AddFlower = [&Instances, &Random, &FlowerAssets, &AddBlade, &AddRound](const FVector& Ground)
+	{
+		const int32 Colour = Random.RandRange(0, 2);
+		const ELIDecoration Kind = static_cast<ELIDecoration>(static_cast<int32>(ELIDecoration::FlowerWhite) + Colour);
+		const float StemHeight = Random.FRandRange(16.f, 30.f);
+		if (FlowerAssets[Colour])
+		{
+			const FRotator Rotation(Random.FRandRange(-6.f, 6.f), Random.FRandRange(0.f, 360.f), Random.FRandRange(-6.f, 6.f));
+			Instances[static_cast<int32>(Kind)].Add(FTransform(Rotation, Ground - FVector(0.f, 0.f, 1.f), FVector(StemHeight / 22.f)));
+			return;
+		}
+		AddBlade(ELIDecoration::Grass, Ground, StemHeight, StemHeight);
+		AddRound(Kind, Ground + FVector(0.f, 0.f, StemHeight), FVector(9.f, 9.f, 6.f));
 	};
 
 	const int32 N = GridResolution;
@@ -1357,13 +1381,15 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 					break;
 
 				case ELIIslandBiome::Meadow:
-					if (Roll < 0.07f)
+					if (Roll < 0.09f)
 					{
-						// Flower: a stem and a round head.
-						const int32 Kind = static_cast<int32>(ELIDecoration::FlowerWhite) + Random.RandRange(0, 2);
-						const float StemHeight = Random.FRandRange(16.f, 26.f);
-						AddBlade(ELIDecoration::Grass, Ground, StemHeight, StemHeight);
-						AddRound(static_cast<ELIDecoration>(Kind), Ground + FVector(0.f, 0.f, StemHeight), FVector(9.f, 9.f, 6.f));
+						// A small patch of flowers, wild flowers grow in groups.
+						const int32 Count = Random.RandRange(1, 4);
+						for (int32 Flower = 0; Flower < Count; ++Flower)
+						{
+							AddFlower(Ground + FVector(Random.FRandRange(-30.f, 30.f), Random.FRandRange(-30.f, 30.f), 0.f));
+						}
+						AddBlade(ELIDecoration::Grass, Ground, 22.f, 40.f);
 					}
 					else if (Roll < 0.85f)
 					{
@@ -1415,7 +1441,16 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 			continue;
 		}
 		const bool bRealGrass = GrassAsset && Kind <= static_cast<int32>(ELIDecoration::DryGrass);
-		if (bRealGrass)
+		const int32 FlowerIndex = Kind - static_cast<int32>(ELIDecoration::FlowerWhite);
+		UStaticMesh* ArtMesh = (FlowerIndex >= 0 && FlowerIndex < 3) ? FlowerAssets[FlowerIndex]
+			: (Kind == static_cast<int32>(ELIDecoration::Pebble) ? PebbleAsset : nullptr);
+		if (ArtMesh)
+		{
+			// Modelled art keeps its own materials (petals, stem and the stone's light top and dark underside).
+			Deco->SetStaticMesh(ArtMesh);
+			Deco->EmptyOverrideMaterials();
+		}
+		else if (bRealGrass)
 		{
 			Deco->SetStaticMesh(GrassAsset);
 			// One colour per kind (green, forest, dry) on the shared art material, swaying in the wind.

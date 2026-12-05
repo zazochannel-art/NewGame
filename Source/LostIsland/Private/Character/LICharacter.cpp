@@ -179,7 +179,7 @@ void ALICharacter::BeginPlay()
 		PlaceholderBody->SetHiddenInGame(true);
 		BodyRoot->SetVisibility(false, /*bPropagateToChildren*/ true);
 		ApplyCastawayLook();
-		if (!AttachCartoonCharacter())
+		if (!AttachSurvivorCharacter() && !AttachCartoonCharacter())
 		{
 			AttachRealCharacter();
 		}
@@ -1250,6 +1250,40 @@ void ALICharacter::AttachRealCharacter()
 	Mannequin->SetRenderInDepthPass(false);
 	Mannequin->SetCastShadow(false);
 	UE_LOG(LogLostIsland, Log, TEXT("Real character: %d skeletal meshes follow the mannequin."), Driven);
+}
+
+bool ALICharacter::AttachSurvivorCharacter()
+{
+	USkeletalMeshComponent* Mannequin = GetMesh();
+	USkeletalMesh* Survivor = ULIVisualAssets::LoadOptional<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Art/Character/SKM_Survivor.SKM_Survivor")));
+	if (!Mannequin || !Mannequin->GetSkeletalMeshAsset() || !Survivor)
+	{
+		return false;
+	}
+	SurvivorBody = NewObject<USkeletalMeshComponent>(this, TEXT("SurvivorBody"));
+	SurvivorBody->SetupAttachment(Mannequin);
+	SurvivorBody->SetSkeletalMeshAsset(Survivor);
+	SurvivorBody->SetLeaderPoseComponent(Mannequin);
+	// The one material that reads skin, cloth, leather, hair and metal from the vertex colours (the import can leave the
+	// slot on the engine's grid material, so it is set here as well).
+	if (UMaterialInterface* SurvivorMaterial = ULIVisualAssets::LoadOptional<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Art/Character/M_Survivor.M_Survivor"))))
+	{
+		for (int32 Slot = 0; Slot < FMath::Max(1, SurvivorBody->GetNumMaterials()); ++Slot)
+		{
+			SurvivorBody->SetMaterial(Slot, SurvivorMaterial);
+		}
+	}
+	SurvivorBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SurvivorBody->SetCanEverAffectNavigation(false);
+	SurvivorBody->RegisterComponent();
+
+	// Keep the mannequin animating (it drives the bones) but do not draw it.
+	Mannequin->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Mannequin->SetRenderInMainPass(false);
+	Mannequin->SetRenderInDepthPass(false);
+	Mannequin->SetCastShadow(false);
+	UE_LOG(LogLostIsland, Log, TEXT("Survivor character: skinned mesh follows the mannequin."));
+	return true;
 }
 
 bool ALICharacter::AttachCartoonCharacter()

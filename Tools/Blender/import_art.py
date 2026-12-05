@@ -17,7 +17,8 @@ CHARACTER_BONES = ["head", "neck_01", "spine_03", "pelvis"] + [p + s for s in ("
 
 PACKS = [
     ("li_nature.glb", "/Game/Art/Nature", ["Tree_Round", "Tree_RoundB", "Tree_Pine", "Tree_Birch", "Rock_Boulder",
-                                           "Rock_Flat", "Rock_Tall", "Bush_Round", "Bush_Wide", "Grass_Clump"]),
+                                           "Rock_Flat", "Rock_Tall", "Bush_Round", "Bush_Wide", "Grass_Clump",
+                                           "Flower_White", "Flower_Yellow", "Flower_Pink", "Pebble"]),
     ("li_props.glb", "/Game/Art/Props", ["Crate", "Barrel_Blue", "Barrel_Red", "Barrel_Green", "Cone", "Pallet", "HayBale",
                                        "Plank", "Fence_Post", "Fence_Rail"]),
     ("li_buildings.glb", "/Game/Art/Buildings", ["Barn", "House", "Silo", "Depot_Gravel", "Depot_Lumber",
@@ -82,7 +83,8 @@ return float3(sway + flutter, sway * 0.45 - flutter, 0.0) * Wind * h;
 """
 # material name prefix -> (Wind cm, WindHeight cm); first match wins, everything else stays still
 WIND = [("M_LI_Bark", 16.0, 750.0), ("M_LI_Leaf", 16.0, 750.0), ("M_LI_Pine", 12.0, 800.0),
-        ("M_LI_Bush", 5.0, 140.0), ("M_LI_Grass", 9.0, 70.0)]
+        ("M_LI_Bush", 5.0, 140.0), ("M_LI_Grass", 9.0, 70.0), ("M_LI_Petal", 4.0, 25.0),
+        ("M_LI_FlowerHeart", 4.0, 25.0)]
 TOON = "/Game/Art/Materials/M_LI_Toon"
 
 # Realistic surfaces: every model gets small-scale relief (a detail normal map, or wood grain) and a soft colour and
@@ -127,7 +129,7 @@ SURFACE = [
     ("M_LI_Hay", 1.0, 20.0, 1.0, 0.35), ("M_LI_Straw", 1.0, 20.0, 1.0, 0.35), ("M_LI_Bale", 0.6, 15.0, 0.0, 0.2),
     ("M_LI_Leaf", 0.5, 30.0, 0.0, 0.4), ("M_LI_BLeaf", 0.5, 30.0, 0.0, 0.4), ("M_LI_Pine", 0.5, 25.0, 0.6, 0.4),
     ("M_LI_Bush", 0.5, 30.0, 0.0, 0.4), ("M_LI_Grass", 0.2, 30.0, 1.0, 0.45), ("M_LI_Moss", 0.8, 20.0, 0.0, 0.4),
-    ("M_LI_Bark", 1.3, 40.0, 1.0, 0.35), ("M_LI_Flower", 0.1, 20.0, 0.0, 0.2),
+    ("M_LI_Bark", 1.3, 40.0, 1.0, 0.35), ("M_LI_Flower", 0.1, 20.0, 0.0, 0.2), ("M_LI_Petal", 0.1, 20.0, 0.0, 0.2),
     ("M_LI_Shirt", 0.5, 6.0, 0.0, 0.15), ("M_LI_Shorts", 0.5, 6.0, 0.0, 0.15), ("M_LI_Rope", 1.0, 6.0, 1.0, 0.2),
     ("M_LI_Shoe", 0.4, 10.0, 0.0, 0.15), ("M_LI_Sole", 0.3, 10.0, 0.0, 0.1),
     # every kind of wood: boards, crates, pallets, fences, posts, shutters, trim and barn walls
