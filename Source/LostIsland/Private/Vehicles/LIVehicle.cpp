@@ -1341,51 +1341,11 @@ float ALIVehicle::GetRestGroundZ() const
 	return Ground;
 }
 
-FString ALIVehicle::DevDescribeForArt() const
-{
-	FString Out = FString::Printf(TEXT("{\"class\": \"%s\", \"art\": \"%s\", \"extent\": [%.1f, %.1f, %.1f], \"ground\": %.1f, \"wheels\": ["),
-		*GetClass()->GetName(), *ArtModelName, BoxExtent.X, BoxExtent.Y, BoxExtent.Z, GetRestGroundZ());
-	for (int32 Index = 0; Index < Wheels.Num(); ++Index)
-	{
-		const FLIVehicleWheel& Wheel = Wheels[Index];
-		const FVector Center = Wheel.MountPoint - FVector(0.f, 0.f, (1.f - RestCompression) * SuspensionLength);
-		Out += FString::Printf(TEXT("%s{\"center\": [%.1f, %.1f, %.1f], \"radius\": %.1f, \"width\": %.1f, \"steers\": %s}"),
-			Index ? TEXT(", ") : TEXT(""), Center.X, Center.Y, Center.Z, Wheel.Radius, Wheel.Width, Wheel.bSteers ? TEXT("true") : TEXT("false"));
-	}
-	return Out + TEXT("]}");
-}
-
 void ALIVehicle::ApplyImportedModel()
 {
-	// Own Blender model first: built in chassis space, so no turning, scaling or fitting.
-	bool bArt = false;
-	UStaticMesh* Model = nullptr;
+	UStaticMesh* Model = ULIVisualAssets::LoadOptional<UStaticMesh>(ModelMesh);
 	TArray<UStaticMesh*> WheelModels;
-	if (!ArtModelName.IsEmpty())
-	{
-		auto ArtPath = [this](const FString& Part)
-		{
-			return FSoftObjectPath(FString::Printf(TEXT("/Game/Art/Vehicles/SM_%s_%s.SM_%s_%s"), *ArtModelName, *Part, *ArtModelName, *Part));
-		};
-		Model = ULIVisualAssets::LoadOptional<UStaticMesh>(ArtPath(TEXT("Body")));
-		for (int32 Index = 0; Model && Index < ArtWheelCount; ++Index)
-		{
-			if (UStaticMesh* WheelModel = ULIVisualAssets::LoadOptional<UStaticMesh>(ArtPath(FString::Printf(TEXT("Wheel%d"), Index))))
-			{
-				WheelModels.Add(WheelModel);
-			}
-		}
-		bArt = Model != nullptr;
-	}
-	if (!bArt)
-	{
-		Model = ULIVisualAssets::LoadOptional<UStaticMesh>(ModelMesh);
-	}
-	if (bArt)
-	{
-		// already loaded above
-	}
-	else if (Model)
+	if (Model)
 	{
 		for (const FSoftObjectPath& Path : ModelWheelMeshes)
 		{
@@ -1414,16 +1374,16 @@ void ALIVehicle::ApplyImportedModel()
 	ModelComponent->SetStaticMesh(Model);
 
 	// Fit: turn the front to +X, scale to the length, centre it and stand it on the wheels' ground line.
-	const FRotator Turn(0.f, bArt ? 0.f : ModelYaw, 0.f);
+	const FRotator Turn(0.f, ModelYaw, 0.f);
 	FBox Bounds = Model->GetBoundingBox().TransformBy(FTransform(Turn));
 	for (const UStaticMesh* WheelModel : WheelModels)
 	{
 		Bounds += WheelModel->GetBoundingBox().TransformBy(FTransform(Turn)); // fit the whole vehicle, wheels included
 	}
 	const float Length = FMath::Max(Bounds.GetSize().X, 1.f);
-	const float Scale = bArt ? 1.f : (ModelLength > 0.f ? ModelLength : BoxExtent.X * 2.f) / Length;
+	const float Scale = (ModelLength > 0.f ? ModelLength : BoxExtent.X * 2.f) / Length;
 	const FVector Center = Bounds.GetCenter();
-	const FVector Location = bArt ? FVector::ZeroVector : FVector(
+	const FVector Location(
 		ModelOffset.X - Center.X * Scale,
 		ModelOffset.Y - Center.Y * Scale,
 		GetRestGroundZ() + ModelOffset.Z - Bounds.Min.Z * Scale);
@@ -1545,8 +1505,6 @@ ALIPickupTruck::ALIPickupTruck()
 	ModelYaw = -90.f;
 	ModelLength = 490.f;
 	UseModelParts(TEXT("Pickup"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
-	ArtModelName = TEXT("Pickup"); // own cartoon model (Tools/Blender/make_vehicles.py) when imported
-	ArtWheelCount = 4;
 
 	auto MakeWheel = [](const FVector& Mount, bool bFront)
 	{
@@ -1682,8 +1640,6 @@ ALIBulldozer::ALIBulldozer()
 	ModelYaw = -90.f;
 	ModelLength = 520.f;
 	UseModelParts(TEXT("Bulldozer"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
-	ArtModelName = TEXT("Bulldozer"); // own cartoon model (Tools/Blender/make_vehicles.py) when imported
-	ArtWheelCount = 4;
 
 	// Hidden road wheels under the tracks (ground line at -100).
 	Wheels =
@@ -1729,8 +1685,6 @@ ALIBuggy::ALIBuggy()
 	ModelYaw = 180.f; // the model's nose points along -X
 	ModelLength = 360.f;
 	UseModelParts(TEXT("Buggy"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
-	ArtModelName = TEXT("Buggy"); // own cartoon model (Tools/Blender/make_vehicles.py) when imported
-	ArtWheelCount = 4;
 
 	// Ground line at -73.
 	Wheels =
@@ -1768,8 +1722,6 @@ ALIOffroader::ALIOffroader()
 	ModelYaw = -90.f;
 	ModelLength = 470.f;
 	UseModelParts(TEXT("SUV"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
-	ArtModelName = TEXT("Offroader"); // own cartoon model (Tools/Blender/make_vehicles.py) when imported
-	ArtWheelCount = 4;
 
 	// Ground line at -95.
 	Wheels =

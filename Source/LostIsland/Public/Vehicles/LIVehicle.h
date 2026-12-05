@@ -129,9 +129,6 @@ public:
 	/** Dev check: speed, steer and one entry per imported wheel mesh (physics wheel it follows, spin, steer yaw). */
 	FString DevDescribeModelWheels() const;
 
-	/** Dev: chassis box, suspension and wheels as JSON, the input of Tools/Blender/make_vehicles.py (LIDumpVehicles). */
-	FString DevDescribeForArt() const;
-
 	/** The character behind a pawn: the pawn itself, or the driver of a vehicle. */
 	static ALICharacter* GetCharacterFromPawn(APawn* Pawn);
 
@@ -422,16 +419,6 @@ protected:
 
 	/** Point ModelMesh and ModelWheelMeshes at the split parts in /Game/Vehicles/<Name>/Parts (keeps the merged ModelMesh as fallback). */
 	void UseModelParts(const FString& Name, int32 NumWheels);
-
-	/**
-	 * Own cartoon model made in Blender (Tools/Blender/make_vehicles.py): /Game/Art/Vehicles/SM_<Name>_Body and
-	 * SM_<Name>_Wheel<i>, built in chassis space (front +X, exact size), so it is placed as is. Preferred over ModelMesh.
-	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
-	FString ArtModelName;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
-	int32 ArtWheelCount = 0;
 
 	/** The imported wheels, once they loaded (same order as ModelWheels). */
 	UPROPERTY(Transient)

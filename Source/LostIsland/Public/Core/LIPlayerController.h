@@ -201,10 +201,6 @@ public:
 	UFUNCTION(Exec)
 	void LIArtShots(int32 bQuitWhenDone);
 
-	/** Dev: writes every vehicle's chassis and wheel layout to Tools/Blender/vehicles.json for make_vehicles.py. */
-	UFUNCTION(Exec)
-	void LIDumpVehicles();
-
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
