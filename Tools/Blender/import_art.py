@@ -58,6 +58,99 @@ for file_name, folder, names in PACKS:
 
 unreal.log("LIArt %s" % ("OK" if ok else "ERROR (see above)"))
 
+# One shared material for every Blender model: /Game/Art/Materials/M_LI_Toon. The glTF importer gives each colour a
+# material instance of its own default material (which also multiplies by vertex colour and renders black on
+# instanced grass); those instances are re-parented here, keeping their BaseColorFactor / RoughnessFactor /
+# MetallicFactor, and foliage gets a wind sway through World Position Offset (Wind = sway in cm at WindHeight cm).
+WIND_CODE = """
+float h = saturate(Rel.z / max(WindHeight, 1.0));
+h *= h;
+float phase = dot(Obj.xy, float2(0.0031, 0.0047));
+float sway = sin(T * 1.3 + phase) * 0.7 + sin(T * 2.7 + phase * 1.9) * 0.3;
+float flutter = sin(T * 5.5 + dot(Rel, float3(0.05, 0.04, 0.06)) + phase) * 0.18;
+return float3(sway + flutter, sway * 0.45 - flutter, 0.0) * Wind * h;
+"""
+# material name prefix -> (Wind cm, WindHeight cm); first match wins, everything else stays still
+WIND = [("M_LI_Bark", 16.0, 750.0), ("M_LI_Leaf", 16.0, 750.0), ("M_LI_Pine", 12.0, 800.0),
+        ("M_LI_Bush", 5.0, 140.0), ("M_LI_Grass", 9.0, 70.0)]
+TOON = "/Game/Art/Materials/M_LI_Toon"
+
+
+def build_toon_material():
+    mel = unreal.MaterialEditingLibrary
+    mat = unreal.load_asset(TOON)
+    if mat is None:
+        mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            "M_LI_Toon", "/Game/Art/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    mel.delete_all_material_expressions(mat)
+
+    def param(cls, name, value, y):
+        node = mel.create_material_expression(mat, cls, -900, y)
+        node.set_editor_property("parameter_name", name)
+        node.set_editor_property("default_value", value)
+        return node
+
+    color = param(unreal.MaterialExpressionVectorParameter, "BaseColorFactor", unreal.LinearColor(1, 1, 1, 1), 0)
+    rough = param(unreal.MaterialExpressionScalarParameter, "RoughnessFactor", 0.85, 200)
+    metal = param(unreal.MaterialExpressionScalarParameter, "MetallicFactor", 0.0, 300)
+    wind = param(unreal.MaterialExpressionScalarParameter, "Wind", 0.0, 500)
+    height = param(unreal.MaterialExpressionScalarParameter, "WindHeight", 300.0, 600)
+    world = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1200, 700)
+    obj = mel.create_material_expression(mat, unreal.MaterialExpressionObjectPositionWS, -1200, 850)
+    rel = mel.create_material_expression(mat, unreal.MaterialExpressionSubtract, -1000, 750)
+    time = mel.create_material_expression(mat, unreal.MaterialExpressionTime, -1000, 950)
+    mel.connect_material_expressions(world, "", rel, "A")
+    mel.connect_material_expressions(obj, "", rel, "B")
+
+    custom = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -600, 600)
+    custom.set_editor_property("code", WIND_CODE)
+    custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    custom.set_editor_property("description", "LI wind sway")
+    inputs = []
+    for name in ("Rel", "Obj", "T", "Wind", "WindHeight"):
+        item = unreal.CustomInput()
+        item.set_editor_property("input_name", name)
+        inputs.append(item)
+    custom.set_editor_property("inputs", inputs)
+    for node, pin in ((rel, "Rel"), (obj, "Obj"), (time, "T"), (wind, "Wind"), (height, "WindHeight")):
+        mel.connect_material_expressions(node, "", custom, pin)
+
+    mel.connect_material_property(color, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(custom, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    for usage in (unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES, unreal.MaterialUsage.MATUSAGE_STATIC_LIGHTING):
+        try:
+            mel.set_material_usage(mat, usage)
+        except Exception:
+            pass
+    mel.recompile_material(mat)
+    assets.save_loaded_asset(mat)
+    return mat
+
+
+def apply_toon_material(toon, folders):
+    mel = unreal.MaterialEditingLibrary
+    count = 0
+    for folder in folders:
+        for path in assets.list_assets(folder + "/Source", recursive=True):
+            mic = unreal.load_asset(path.split(".")[0])
+            if not isinstance(mic, unreal.MaterialInstanceConstant):
+                continue
+            mel.set_material_instance_parent(mic, toon)
+            name = mic.get_name()
+            wind, height = next(((w, h) for prefix, w, h in WIND if name.startswith(prefix)), (0.0, 300.0))
+            mel.set_material_instance_scalar_parameter_value(mic, "Wind", wind)
+            mel.set_material_instance_scalar_parameter_value(mic, "WindHeight", height)
+            mel.update_material_instance(mic)
+            assets.save_loaded_asset(mic)
+            count += 1
+    unreal.log("LIArt toon material on %d material instances" % count)
+
+
+toon_material = build_toon_material()
+apply_toon_material(toon_material, [folder for _, folder, _ in PACKS])
+
 # Ground and water textures (make_textures.py) -> /Game/Art/Terrain; *_N are normal maps, T_LI_Macro is linear data.
 tex_dir = os.path.join(HERE, "Export", "Textures")
 if os.path.isdir(tex_dir):

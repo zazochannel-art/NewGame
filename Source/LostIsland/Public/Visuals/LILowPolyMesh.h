@@ -17,6 +17,10 @@ struct FRandomStream;
  */
 LOSTISLAND_API UMaterialInterface* LIGetTintedMaterial(const FLinearColor& Color);
 
+/** Like LIGetTintedMaterial, but on the shared Blender-art material (M_LI_Toon) so it sways in the wind: Wind = sway in cm
+ *  at WindHeight cm above the mesh origin. Falls back to LIGetTintedMaterial when the art is not imported. */
+LOSTISLAND_API UMaterialInterface* LIGetWindyMaterial(const FLinearColor& Color, float Wind, float WindHeight);
+
 /**
  * Lit material whose base colour is the vertex colour (smooth colour gradients, baked ground shading).
  * Built in code in editor builds; null in packaged builds (see LIMaterials.cpp).

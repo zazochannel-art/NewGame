@@ -55,6 +55,31 @@ UMaterialInterface* LIGetTintedMaterial(const FLinearColor& Color)
 	return MID;
 }
 
+UMaterialInterface* LIGetWindyMaterial(const FLinearColor& Color, float Wind, float WindHeight)
+{
+	static TMap<FString, TWeakObjectPtr<UMaterialInstanceDynamic>> Cache;
+	const FString Key = FString::Printf(TEXT("%s_%.1f_%.1f"), *Color.ToFColor(false).ToHex(), Wind, WindHeight);
+	if (const TWeakObjectPtr<UMaterialInstanceDynamic>* Found = Cache.Find(Key))
+	{
+		if (Found->IsValid())
+		{
+			return Found->Get();
+		}
+	}
+	UMaterialInterface* Toon = Cast<UMaterialInterface>(ULIVisualAssets::LoadOptional(
+		FSoftObjectPath(TEXT("/Game/Art/Materials/M_LI_Toon.M_LI_Toon"))));
+	if (!Toon)
+	{
+		return LIGetTintedMaterial(Color);
+	}
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Toon, GetTransientPackage());
+	MID->SetVectorParameterValue(TEXT("BaseColorFactor"), FLinearColor(Color.R, Color.G, Color.B, 1.f));
+	MID->SetScalarParameterValue(TEXT("Wind"), Wind);
+	MID->SetScalarParameterValue(TEXT("WindHeight"), WindHeight);
+	Cache.Add(Key, MID);
+	return MID;
+}
+
 FLinearColor LIVaryColor(const FLinearColor& Color, FRandomStream& Random, float Amount)
 {
 	const float Scale = 1.f + Random.FRandRange(-Amount, Amount);
