@@ -27,6 +27,7 @@
 #include "Farm/LIFarmField.h"
 #include "Construction/LIConstruction.h"
 #include "World/LIPhysicsProp.h"
+#include "World/LIFarmAnimal.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -496,6 +497,10 @@ void ALIGameMode::SpawnYardProps()
 	{
 		It->Destroy();
 	}
+	for (TActorIterator<ALIFarmAnimal> It(World); It; ++It)
+	{
+		It->Destroy();
+	}
 	if (!Island || !Island->IsValley())
 	{
 		return;
@@ -543,6 +548,37 @@ void ALIGameMode::SpawnYardProps()
 		{
 			Prop->Setup(Spot.Type, Spot.Variant);
 			Prop->FinishSpawning(Prop->GetActorTransform());
+		}
+	}
+
+	// Farm animals, island space: cows and sheep graze east of the house (clear of the road, cones and brick depot),
+	// hens scratch about between the barn doors and the house. Each wanders within Radius of its own spot.
+	struct FAnimalSpot { ELIAnimalSpecies Species; FVector2D Local; float Yaw; float Radius; };
+	const FAnimalSpot Animals[] =
+	{
+		{ ELIAnimalSpecies::Cow,   FVector2D(1150.f, -1650.f), 30.f,  320.f },
+		{ ELIAnimalSpecies::Cow,   FVector2D(1400.f, -1900.f), 150.f, 320.f },
+		{ ELIAnimalSpecies::Cow,   FVector2D(1250.f, -2000.f), 260.f, 320.f },
+		{ ELIAnimalSpecies::Sheep, FVector2D(1750.f, -1550.f), 0.f,   260.f },
+		{ ELIAnimalSpecies::Sheep, FVector2D(1850.f, -1700.f), 70.f,  260.f },
+		{ ELIAnimalSpecies::Sheep, FVector2D(1700.f, -1850.f), 200.f, 260.f },
+		{ ELIAnimalSpecies::Sheep, FVector2D(1900.f, -1950.f), 300.f, 260.f },
+		{ ELIAnimalSpecies::Hen,   FVector2D(-250.f, -1500.f), 0.f,   200.f },
+		{ ELIAnimalSpecies::Hen,   FVector2D(-180.f, -1600.f), 120.f, 200.f },
+		{ ELIAnimalSpecies::Hen,   FVector2D(-300.f, -1700.f), 240.f, 200.f },
+		{ ELIAnimalSpecies::Hen,   FVector2D(-200.f, -1800.f), 60.f,  200.f },
+		{ ELIAnimalSpecies::Hen,   FVector2D(-120.f, -1700.f), 180.f, 200.f },
+		{ ELIAnimalSpecies::Hen,   FVector2D(-260.f, -1900.f), 300.f, 200.f },
+	};
+	int32 Seed = 7;
+	for (const FAnimalSpot& Spot : Animals)
+	{
+		const FVector Location = IslandTransform.TransformPosition(FVector(Spot.Local, 0.f));
+		if (ALIFarmAnimal* Animal = Cast<ALIFarmAnimal>(SpawnOnGround(ALIFarmAnimal::StaticClass(), Location,
+			FRotator(0.f, IslandYaw + Spot.Yaw, 0.f), 0.f, /*bDeferred*/ true)))
+		{
+			Animal->Setup(Spot.Species, Spot.Radius, Seed++);
+			Animal->FinishSpawning(Animal->GetActorTransform());
 		}
 	}
 }

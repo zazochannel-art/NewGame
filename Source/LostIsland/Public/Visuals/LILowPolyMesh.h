@@ -8,6 +8,7 @@ class AActor;
 class UMaterialInterface;
 class USceneComponent;
 class UProceduralMeshComponent;
+class UStaticMeshComponent;
 struct FRandomStream;
 
 /**
@@ -15,6 +16,10 @@ struct FRandomStream;
  * Instances are cached by colour (8 bits per channel), so every tree with the same bark shares one material.
  */
 LOSTISLAND_API UMaterialInterface* LIGetTintedMaterial(const FLinearColor& Color);
+
+/** Like LIGetTintedMaterial, but on the shared Blender-art material (M_LI_Toon) so it sways in the wind: Wind = sway in cm
+ *  at WindHeight cm above the mesh origin. Falls back to LIGetTintedMaterial when the art is not imported. */
+LOSTISLAND_API UMaterialInterface* LIGetWindyMaterial(const FLinearColor& Color, float Wind, float WindHeight);
 
 /**
  * Lit material whose base colour is the vertex colour (smooth colour gradients, baked ground shading).
@@ -32,6 +37,9 @@ LOSTISLAND_API UMaterialInterface* LIGetWaterMaterial();
  */
 LOSTISLAND_API UMaterialInterface* LIGetTexturedTerrainMaterial();
 
+/** Cartoon ink lines: a post-process material that darkens depth and normal edges (editor builds; null otherwise). */
+LOSTISLAND_API UMaterialInterface* LIGetOutlineMaterial();
+
 /**
  * True when the realistic style is on (console variable li.RealisticStyle, default 1) and the vertex-colour
  * material exists: smooth shading, vertex colours, translucent water, volumetric clouds.
@@ -43,6 +51,14 @@ LOSTISLAND_API bool LIUseRealisticStyle();
  * For actors that get a code-built model without declaring a component for it.
  */
 LOSTISLAND_API UProceduralMeshComponent* LICreateVisualComponent(AActor* Owner, USceneComponent* Parent = nullptr);
+
+/**
+ * Own art for a building or prop (/Game/Art/<Folder>/SM_<Name>, made in Blender: Tools/Blender/make_*.py):
+ * a cosmetic static mesh component (no collision) attached to Parent at RelativeLocation (the model's ground origin).
+ * Returns null when the asset is not in the project, so callers keep their code-built model.
+ */
+LOSTISLAND_API UStaticMeshComponent* LIAttachArtMesh(AActor* Owner, USceneComponent* Parent, const FVector& RelativeLocation, const TCHAR* Name,
+	const TCHAR* Folder = TEXT("Buildings"));
 
 /** Color * (1 +- Amount), alpha 1. Used to give every model a slightly different shade. */
 LOSTISLAND_API FLinearColor LIVaryColor(const FLinearColor& Color, FRandomStream& Random, float Amount);

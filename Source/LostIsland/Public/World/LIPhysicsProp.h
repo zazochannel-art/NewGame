@@ -8,6 +8,7 @@
 
 class UPrimitiveComponent;
 class UProceduralMeshComponent;
+class UStaticMeshComponent;
 
 UENUM(BlueprintType)
 enum class ELIPropType : uint8
@@ -65,6 +66,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UProceduralMeshComponent> Visual;
+
+	/** Own art (Blender, /Game/Art/Props) for the current type; null = the code-built model in Visual. */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> ArtMesh;
 
 	ELIPropType GetPropType() const { return Type; }
 

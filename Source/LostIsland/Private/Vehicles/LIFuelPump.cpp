@@ -52,6 +52,10 @@ void ALIFuelPump::BeginPlay()
 
 void ALIFuelPump::BuildVisual()
 {
+	if (LIAttachArtMesh(this, Body, Visual->GetRelativeLocation(), TEXT("FuelPump")))
+	{
+		return; // own art (Blender); the code-built model below is the fallback
+	}
 	const FLinearColor Concrete(0.62f, 0.61f, 0.58f);
 	const FLinearColor PumpRed(0.75f, 0.12f, 0.10f);
 	const FLinearColor White(0.94f, 0.93f, 0.90f);

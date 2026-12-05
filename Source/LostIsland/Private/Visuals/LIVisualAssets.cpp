@@ -7,23 +7,24 @@
 
 ULIVisualAssets::ULIVisualAssets()
 {
-	// Starter Content (Add Feature or Content Pack -> Content -> Starter Content).
-	const TCHAR* Textures = TEXT("/Game/StarterContent/Textures/");
+	// Own tileable ground and water textures, painted in Blender (Tools/Blender/make_textures.py).
+	const TCHAR* Textures = TEXT("/Game/Art/Terrain/");
 	auto Texture = [Textures](const TCHAR* Name)
 	{
 		return FSoftObjectPath(FString::Printf(TEXT("%s%s.%s"), Textures, Name, Name));
 	};
-	GrassColorTexture        = Texture(TEXT("T_Ground_Grass_D"));
-	GrassNormalTexture       = Texture(TEXT("T_Ground_Grass_N"));
-	ForestFloorColorTexture  = Texture(TEXT("T_Ground_Moss_D"));
-	ForestFloorNormalTexture = Texture(TEXT("T_Ground_Moss_N"));
-	RockColorTexture         = Texture(TEXT("T_Rock_Basalt_D"));
-	RockNormalTexture        = Texture(TEXT("T_Rock_Basalt_N"));
-	SandColorTexture         = Texture(TEXT("T_Rock_Sandstone_D"));
-	SandNormalTexture        = Texture(TEXT("T_Rock_Sandstone_N"));
-	MacroVariationTexture    = Texture(TEXT("T_MacroVariation"));
-	WaterNormalTexture       = Texture(TEXT("T_Water_N"));
+	GrassColorTexture        = Texture(TEXT("T_LI_Grass_D"));
+	GrassNormalTexture       = Texture(TEXT("T_LI_Grass_N"));
+	ForestFloorColorTexture  = Texture(TEXT("T_LI_ForestFloor_D"));
+	ForestFloorNormalTexture = Texture(TEXT("T_LI_ForestFloor_N"));
+	RockColorTexture         = Texture(TEXT("T_LI_Rock_D"));
+	RockNormalTexture        = Texture(TEXT("T_LI_Rock_N"));
+	SandColorTexture         = Texture(TEXT("T_LI_Sand_D"));
+	SandNormalTexture        = Texture(TEXT("T_LI_Sand_N"));
+	MacroVariationTexture    = Texture(TEXT("T_LI_Macro"));
+	WaterNormalTexture       = Texture(TEXT("T_LI_Water_N"));
 
+	// Starter Content (Add Feature or Content Pack -> Content -> Starter Content), optional.
 	const TCHAR* Materials = TEXT("/Game/StarterContent/Materials/");
 	auto Material = [Materials](const TCHAR* Name)
 	{
@@ -34,8 +35,23 @@ ULIVisualAssets::ULIVisualAssets()
 	MetalMaterial    = Material(TEXT("M_Metal_Brushed_Nickel"));
 	RustMaterial     = Material(TEXT("M_Metal_Rust"));
 
-	RockMeshes.Add(FSoftObjectPath(TEXT("/Game/StarterContent/Props/SM_Rock.SM_Rock")));
-	BushMeshes.Add(FSoftObjectPath(TEXT("/Game/StarterContent/Props/SM_Bush.SM_Bush")));
+	// Own low-poly nature pack, built in Blender (Tools/Blender/make_nature.py, imported by import_art.py).
+	const TCHAR* Nature = TEXT("/Game/Art/Nature/");
+	auto NatureMesh = [Nature](const TCHAR* Name)
+	{
+		return FSoftObjectPath(FString::Printf(TEXT("%sSM_%s.SM_%s"), Nature, Name, Name));
+	};
+	for (const TCHAR* Name : { TEXT("Tree_Round"), TEXT("Tree_RoundB"), TEXT("Tree_Pine"), TEXT("Tree_Birch") })
+	{
+		TreeMeshes.Add(NatureMesh(Name));
+	}
+	for (const TCHAR* Name : { TEXT("Rock_Boulder"), TEXT("Rock_Flat"), TEXT("Rock_Tall") })
+	{
+		RockMeshes.Add(NatureMesh(Name));
+	}
+	BushMeshes.Add(NatureMesh(TEXT("Bush_Round")));
+	BushMeshes.Add(NatureMesh(TEXT("Bush_Wide")));
+	GrassMeshes.Add(NatureMesh(TEXT("Grass_Clump")));
 
 	// Third Person (Add Feature or Content Pack -> Blueprint -> Third Person). In UE 5.8 the files come from
 	// Templates/TemplateResources/High/Characters/Content (mounted as /Game/Characters); paths verified on 5.8.4.

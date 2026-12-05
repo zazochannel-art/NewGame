@@ -78,6 +78,8 @@ ALITractor::ALITractor()
 	ModelYaw = -90.f;
 	ModelLength = 420.f;
 	UseModelParts(TEXT("Tractor"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
+	ArtModelName = TEXT("Tractor"); // own cartoon model (Tools/Blender/make_vehicles.py) when imported
+	ArtWheelCount = 4;
 
 	ImplementMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("ImplementMesh"));
 	ImplementMesh->SetupAttachment(Chassis);

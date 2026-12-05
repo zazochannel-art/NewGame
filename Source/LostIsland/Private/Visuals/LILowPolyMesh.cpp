@@ -7,6 +7,9 @@
 #include "Materials/MaterialInterface.h"
 #include "Math/RandomStream.h"
 #include "ProceduralMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Visuals/LIVisualAssets.h"
 #include "UObject/Package.h"
 #include "GameFramework/Actor.h"
 #include "UObject/UObjectGlobals.h"
@@ -49,6 +52,31 @@ UMaterialInterface* LIGetTintedMaterial(const FLinearColor& Color)
 		MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(Color.R, Color.G, Color.B, 1.f));
 		Cache.Add(Key, MID);
 	}
+	return MID;
+}
+
+UMaterialInterface* LIGetWindyMaterial(const FLinearColor& Color, float Wind, float WindHeight)
+{
+	static TMap<FString, TWeakObjectPtr<UMaterialInstanceDynamic>> Cache;
+	const FString Key = FString::Printf(TEXT("%s_%.1f_%.1f"), *Color.ToFColor(false).ToHex(), Wind, WindHeight);
+	if (const TWeakObjectPtr<UMaterialInstanceDynamic>* Found = Cache.Find(Key))
+	{
+		if (Found->IsValid())
+		{
+			return Found->Get();
+		}
+	}
+	UMaterialInterface* Toon = Cast<UMaterialInterface>(ULIVisualAssets::LoadOptional(
+		FSoftObjectPath(TEXT("/Game/Art/Materials/M_LI_Toon.M_LI_Toon"))));
+	if (!Toon)
+	{
+		return LIGetTintedMaterial(Color);
+	}
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Toon, GetTransientPackage());
+	MID->SetVectorParameterValue(TEXT("BaseColorFactor"), FLinearColor(Color.R, Color.G, Color.B, 1.f));
+	MID->SetScalarParameterValue(TEXT("Wind"), Wind);
+	MID->SetScalarParameterValue(TEXT("WindHeight"), WindHeight);
+	Cache.Add(Key, MID);
 	return MID;
 }
 
@@ -438,6 +466,30 @@ UProceduralMeshComponent* LICreateVisualComponent(AActor* Owner, USceneComponent
 	}
 	UProceduralMeshComponent* Component = NewObject<UProceduralMeshComponent>(Owner, NAME_None, RF_Transient);
 	Component->SetupAttachment(Parent ? Parent : Owner->GetRootComponent());
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Component->SetCanEverAffectNavigation(false);
+	Component->SetGenerateOverlapEvents(false);
+	Component->RegisterComponent();
+	Owner->AddInstanceComponent(Component);
+	return Component;
+}
+
+UStaticMeshComponent* LIAttachArtMesh(AActor* Owner, USceneComponent* Parent, const FVector& RelativeLocation, const TCHAR* Name, const TCHAR* Folder)
+{
+	if (!Owner)
+	{
+		return nullptr;
+	}
+	const FString Path = FString::Printf(TEXT("/Game/Art/%s/SM_%s.SM_%s"), Folder, Name, Name);
+	UStaticMesh* Mesh = ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(Path));
+	if (!Mesh)
+	{
+		return nullptr;
+	}
+	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Owner, NAME_None, RF_Transient);
+	Component->SetStaticMesh(Mesh);
+	Component->SetupAttachment(Parent ? Parent : Owner->GetRootComponent());
+	Component->SetRelativeLocation(RelativeLocation);
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Component->SetCanEverAffectNavigation(false);
 	Component->SetGenerateOverlapEvents(false);

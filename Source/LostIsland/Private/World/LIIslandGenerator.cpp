@@ -783,6 +783,16 @@ void ALIIslandGenerator::SetupEnvironment()
 	Settings.AmbientOcclusionIntensity = LookAmbientOcclusion;
 	Settings.bOverride_AmbientOcclusionRadius = true;
 	Settings.AmbientOcclusionRadius = 120.f;
+
+	// Cartoon ink lines around shapes (editor builds; the material is generated at startup).
+	Settings.WeightedBlendables.Array.Reset();
+	if (bCartoonOutline)
+	{
+		if (UMaterialInterface* Outline = LIGetOutlineMaterial())
+		{
+			Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Outline));
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1194,7 +1204,7 @@ namespace
 
 	const FLinearColor DecorationColors[] = {
 		FLinearColor(0.38f, 0.62f, 0.22f),  // Grass
-		FLinearColor(0.18f, 0.40f, 0.15f),  // ForestGrass
+		FLinearColor(0.24f, 0.50f, 0.18f),  // ForestGrass
 		FLinearColor(0.70f, 0.68f, 0.36f),  // DryGrass
 		FLinearColor(0.95f, 0.95f, 0.90f),  // FlowerWhite
 		FLinearColor(0.98f, 0.82f, 0.18f),  // FlowerYellow
@@ -1374,7 +1384,12 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 		if (bRealGrass)
 		{
 			Deco->SetStaticMesh(GrassAsset);
-			Deco->SetMaterial(0, nullptr); // the asset's own material
+			// One colour per kind (green, forest, dry) on the shared art material, swaying in the wind.
+			UMaterialInterface* Tint = LIGetWindyMaterial(DecorationColors[Kind], 9.f, 70.f);
+			for (int32 Slot = 0; Slot < FMath::Max(1, GrassAsset->GetStaticMaterials().Num()); ++Slot)
+			{
+				Deco->SetMaterial(Slot, Tint);
+			}
 		}
 		else if (UMaterialInterface* Material = LIGetTintedMaterial(DecorationColors[Kind]))
 		{
@@ -1560,7 +1575,7 @@ FLinearColor ALIIslandGenerator::GetTerrainBlendWeights(const FVector2D& LocalXY
 		const float Road = GetRoadWeight(LocalXY);
 		const float Yard = GetYardWeight(LocalXY) * 0.8f;
 		const float Bare = FMath::Max(Road, Yard);
-		Weights = FMath::Lerp(Weights, FLinearColor(0.f, Yard * 0.35f, 0.f, 1.f - Yard * 0.35f), Bare);
+		Weights = FMath::Lerp(Weights, FLinearColor(0.f, Yard * 0.3f, 0.35f, 0.65f - Yard * 0.3f), Bare); // packed earth: dirt, some sand, gravel in the yard
 	}
 	const float Sum = Weights.R + Weights.G + Weights.B + Weights.A;
 	if (Sum > KINDA_SMALL_NUMBER)

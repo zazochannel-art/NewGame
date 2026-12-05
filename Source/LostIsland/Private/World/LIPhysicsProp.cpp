@@ -8,6 +8,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Net/UnrealNetwork.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "UObject/Package.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
@@ -25,6 +27,33 @@ namespace
 		case ELIPropType::Pallet: return FVector(60.f, 50.f, 8.f);
 		default:                  return FVector(40.f, 40.f, 40.f); // crate
 		}
+	}
+
+	/** Surface feel per prop: friction and bounce (a cone skips, a hay bale thuds and stays put). */
+	UPhysicalMaterial* PropPhysicalMaterial(ELIPropType Type)
+	{
+		static TMap<ELIPropType, TObjectPtr<UPhysicalMaterial>> Materials;
+		if (TObjectPtr<UPhysicalMaterial>* Found = Materials.Find(Type))
+		{
+			return *Found;
+		}
+		float Friction = 0.7f;
+		float Bounce = 0.1f;
+		switch (Type)
+		{
+		case ELIPropType::HayBale: Friction = 0.95f; Bounce = 0.02f; break;
+		case ELIPropType::Barrel:  Friction = 0.45f; Bounce = 0.3f;  break; // steel drum: slides and clangs
+		case ELIPropType::Cone:    Friction = 0.8f;  Bounce = 0.35f; break; // rubbery plastic
+		case ELIPropType::Pallet:  Friction = 0.75f; Bounce = 0.08f; break;
+		default:                   Friction = 0.7f;  Bounce = 0.12f; break; // wooden crate
+		}
+		UPhysicalMaterial* Material = NewObject<UPhysicalMaterial>(GetTransientPackage());
+		Material->AddToRoot();
+		Material->Friction = Friction;
+		Material->StaticFriction = Friction * 1.15f;
+		Material->Restitution = Bounce;
+		Materials.Add(Type, Material);
+		return Material;
 	}
 
 	float PropMassKg(ELIPropType Type)
@@ -120,6 +149,8 @@ void ALIPhysicsProp::ApplyType()
 	}
 	ShapeBody();
 	Body->SetMassOverrideInKg(NAME_None, PropMassKg(Type), true);
+	Body->SetPhysMaterialOverride(PropPhysicalMaterial(Type));
+	Body->SetUseCCD(true); // light, thin props (cones, pallets) must not tunnel through a car hitting them at speed
 	BuildProp();
 }
 
@@ -127,6 +158,22 @@ void ALIPhysicsProp::BuildProp()
 {
 	if (!Visual)
 	{
+		return;
+	}
+
+	// Own art from Blender (Tools/Blender/make_props.py) when it is in the project; the code-built model is the fallback.
+	if (ArtMesh)
+	{
+		ArtMesh->DestroyComponent();
+		ArtMesh = nullptr;
+	}
+	static const TCHAR* const BarrelArt[] = { TEXT("Barrel_Blue"), TEXT("Barrel_Red"), TEXT("Barrel_Green") }; // same order as the paints below
+	const TCHAR* ArtName = Type == ELIPropType::HayBale ? TEXT("HayBale") : Type == ELIPropType::Crate ? TEXT("Crate")
+		: Type == ELIPropType::Barrel ? BarrelArt[FMath::Abs(Variant) % 3] : Type == ELIPropType::Cone ? TEXT("Cone") : TEXT("Pallet");
+	ArtMesh = LIAttachArtMesh(this, Body, FVector::ZeroVector, ArtName, TEXT("Props"));
+	if (ArtMesh)
+	{
+		Visual->ClearAllMeshSections();
 		return;
 	}
 

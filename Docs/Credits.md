@@ -15,3 +15,19 @@ node transforms baked into a single mesh (`flatten_glb.py`); the geometry and te
 | Off-roader | [SUV model on Poly Pizza](https://poly.pizza/m/8zk4o6nALW) | IvOfficial | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 
 Changes for CC BY models: scaled, rotated and merged into one mesh; used as vehicle bodies.
+
+## Own art made in Blender
+
+The nature pack (`Content/Art/Nature`: trees, rocks, bushes, grass) and the farm-yard buildings
+(`Content/Art/Buildings`: finished barn and farmhouse, grain silo, gravel/timber/brick depots, fuel pump) are original
+models generated from code by `Tools/Blender/make_nature.py` and `make_buildings.py` (Blender 5.3, fixed seeds,
+shared helpers in `li_blender.py`). The code-built models stay as the fallback when the assets are missing.
+To change them, edit a script, then run (editor closed):
+
+```
+D:\Instal\blender.exe --background --factory-startup --python Tools\Blender\make_nature.py -- --preview
+D:\Instal\blender.exe --background --factory-startup --python Tools\Blender\make_buildings.py -- --preview
+UnrealEditor-Cmd.exe LostIsland.uproject -run=pythonscript -script="Tools\Blender\import_art.py" -unattended -nosplash
+```
+
+In game, the console command `LIArtShots 1` finishes the building sites and photographs every yard building.
