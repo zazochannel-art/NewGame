@@ -54,16 +54,24 @@ def crate(name, rng):
             m.box((0, a * (h - 0.04), b * (h - 0.04)), (h, 0.045, 0.045), M["crate_dark"])
     for s in (-1, 1):  # diagonal braces on the X faces
         m.box((s * (h + 0.005), 0, 0), (0.02, h * 1.2, 0.04), M["crate_dark"], R(roll=45))
+    # nail heads where the planks meet the battens, two per plank end, on the four side faces
+    for i in range(3):
+        c = -h + 0.135 + i * 0.265
+        for s in (-1, 1):
+            for e in (-1, 1):
+                for off in (-0.04, 0.04):
+                    m.box((s * (h + 0.003), e * (h - 0.04), c + off), (0.004, 0.006, 0.006), M["drum_lid"])
+                    m.box((e * (h - 0.04), s * (h + 0.003), c + off), (0.006, 0.004, 0.006), M["drum_lid"])
     return m.build()
 
 
 def barrel(name, rng, paint):
     m = Model(name, rng)
     r, hh = 0.29, 0.45
-    m.cone(T(0, 0, -hh), 16, r, r, hh * 2, paint)
+    m.cone(T(0, 0, -hh), 32, r, r, hh * 2, paint)
     for z in (-hh, -0.15, 0.13, hh - 0.03):  # rolling hoops and rims
-        m.cone(T(0, 0, z), 16, r + 0.015, r + 0.015, 0.03, M["drum_lid"] if abs(z) > 0.4 else paint)
-    m.cone(T(0, 0, hh - 0.005), 16, r - 0.03, r - 0.03, 0.01, M["drum_lid"])
+        m.cone(T(0, 0, z), 32, r + 0.015, r + 0.015, 0.03, M["drum_lid"] if abs(z) > 0.4 else paint)
+    m.cone(T(0, 0, hh - 0.005), 32, r - 0.03, r - 0.03, 0.01, M["drum_lid"])
     m.cone(T(0.13, 0, hh), 6, 0.035, 0.035, 0.025, M["drum_lid"])  # bung
     m.cone(T(-0.15, 0.05, hh), 6, 0.022, 0.022, 0.02, M["drum_lid"])  # vent
     return m.build()
@@ -73,11 +81,11 @@ def cone(name, rng):
     m = Model(name, rng)
     base = -0.35
     m.box((0, 0, base + 0.02), (0.19, 0.19, 0.02), M["cone_base"])
-    m.cone(T(0, 0, base + 0.04), 14, 0.14, 0.025, 0.66, M["cone"])
+    m.cone(T(0, 0, base + 0.04), 28, 0.14, 0.025, 0.66, M["cone"])
     for z0, height in ((0.22, 0.1), (0.42, 0.07)):  # reflective bands, following the taper
         r0 = 0.14 - (z0 - 0.04) / 0.66 * 0.115
         r1 = 0.14 - (z0 + height - 0.04) / 0.66 * 0.115
-        m.cone(T(0, 0, base + z0), 14, r0 + 0.004, r1 + 0.004, height, M["cone_band"])
+        m.cone(T(0, 0, base + z0), 28, r0 + 0.004, r1 + 0.004, height, M["cone_band"])
     return m.build()
 
 
@@ -98,17 +106,30 @@ def pallet(name, rng):
 def hay_bale(name, rng):
     m = Model(name, rng)
     r, hh = 0.6, 0.75
-    m.cone(T(0, 0, -hh), 18, r, r, hh * 2, M["straw"], jitter=0.025)
-    for z in (-hh - 0.012, hh - 0.008):  # spiral ends: rings in two shades, slightly sunk in the middle
-        m.cone(T(0, 0, z), 18, r * 0.92, r * 0.92, 0.02, M["straw_end"])
-        m.cone(T(0, 0, z + (0.004 if z > 0 else -0.004)), 18, r * 0.62, r * 0.62, 0.02, M["straw_dark"])
-        m.cone(T(0, 0, z + (0.008 if z > 0 else -0.008)), 18, r * 0.3, r * 0.3, 0.02, M["straw_end"])
-    for z in (-0.45, -0.15, 0.15, 0.45):  # net wrap
-        m.cone(T(0, 0, z), 18, r + 0.012, r + 0.012, 0.035, M["net"])
-    for i in range(14):  # loose straw tufts on the surface
+    seg = 40
+    edge = 0.07  # the round bale's ends are rolled over, not cut square
+    m.cone(T(0, 0, -hh + edge), seg, r, r, (hh - edge) * 2, M["straw"], jitter=0.012)
+    for s in (-1, 1):  # rounded shoulders: three short tapering rings
+        for k, (z0, z1) in enumerate(((0.0, 0.03), (0.03, 0.055), (0.055, edge))):
+            r0 = r - edge * (1 - math.cos(z0 / edge * math.pi / 2)) * 0.9
+            r1 = r - edge * (1 - math.cos(z1 / edge * math.pi / 2)) * 0.9
+            if s > 0:
+                m.cone(T(0, 0, hh - edge + z0), seg, r0, r1, z1 - z0, M["straw"], jitter=0.01)
+            else:
+                m.cone(T(0, 0, -hh + edge - z1), seg, r1, r0, z1 - z0, M["straw"], jitter=0.01)
+    rim = r - edge * 0.9
+    for z in (-hh - 0.002, hh - 0.018):  # spiral ends: five rings in alternating shades, sunk toward the middle
+        for k, f in enumerate((1.0, 0.8, 0.6, 0.4, 0.2)):
+            dz = 0.003 * k * (1 if z > 0 else -1)
+            m.cone(T(0, 0, z + dz), seg, rim * f, rim * f, 0.02, M["straw_end"] if k % 2 == 0 else M["straw_dark"])
+    for z in (-0.5, -0.25, 0.0, 0.25, 0.5):  # net wrap: thin bands
+        m.cone(T(0, 0, z), seg, r + 0.006, r + 0.006, 0.018, M["net"])
+    for i in range(70):  # loose straws poking out of the surface and the ends
         a = rng.uniform(0, math.tau)
-        m.box((math.cos(a) * (r + 0.01), math.sin(a) * (r + 0.01), rng.uniform(-0.7, 0.7)),
-              (0.008, 0.008, rng.uniform(0.05, 0.1)), M["straw_dark"], R(math.degrees(a), rng.uniform(-50, 50)))
+        z = rng.uniform(-hh + 0.05, hh - 0.05)
+        m.box((math.cos(a) * (r + 0.005), math.sin(a) * (r + 0.005), z),
+              (0.004, 0.004, rng.uniform(0.04, 0.09)), M["straw_dark"] if i % 3 else M["straw_end"],
+              R(math.degrees(a) + rng.uniform(-30, 30), rng.uniform(-70, 70)))
     return m.build()
 
 

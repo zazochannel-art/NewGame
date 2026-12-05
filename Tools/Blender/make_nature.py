@@ -65,7 +65,28 @@ def _cluster(m, rng, centre, size, h, sun, mid, dark):
         r = size * rng.uniform(0.45, 0.7)
         level = p.z / h
         mat = sun if level > 0.78 and rng.random() < 0.75 else (dark if level < 0.6 or rng.random() < 0.2 else mid)
-        m.blob(T(*p) @ R(rng.uniform(0, 360)) @ S(r, r * rng.uniform(0.85, 1.1), r * 0.72), mat, 0.32, 1)
+        # a darker core gives the clump its volume and shade; leaves on its surface give it a broken, leafy edge
+        core = dark if mat is dark else mid
+        sx, sy, sz = r * 0.72, r * 0.72 * rng.uniform(0.85, 1.1), r * 0.55
+        m.blob(T(*p) @ R(rng.uniform(0, 360)) @ S(sx, sy, sz), core, 0.32, 1)
+        _leaves(m, rng, p, (sx, sy, sz), size * 0.46, h, sun, mid, dark, count=20)
+
+
+def _leaves(m, rng, centre, axes, length, h, sun, mid, dark, count=26, slim=1.0):
+    """Single leaves standing out of a clump's surface, tipped outward and drooping: lit ones on top, shaded below."""
+    for _ in range(count):
+        d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1) + 0.35)).normalized()
+        base = centre + Vector((d.x * axes[0], d.y * axes[1], d.z * axes[2])) * rng.uniform(0.75, 1.0)
+        tip_dir = (d + Vector((rng.uniform(-0.6, 0.6), rng.uniform(-0.6, 0.6), rng.uniform(-0.4, 0.3)))).normalized()
+        side = tip_dir.cross(Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), 1.0))).normalized()
+        L = length * rng.uniform(0.7, 1.2)
+        w = L * rng.uniform(0.36, 0.5) * slim
+        droop = Vector((0, 0, -0.18 * L))
+        mid_pt = base + tip_dir * L * 0.45
+        tip = base + tip_dir * L + droop
+        lit = d.z > 0.35 and base.z > h * 0.55
+        mat = sun if lit and rng.random() < 0.8 else (dark if d.z < -0.55 else mid)
+        m.tri_strip([base, mid_pt + side * w * 0.5 + d * w * 0.15, mid_pt - side * w * 0.5 + d * w * 0.15, tip], mat)
 
 
 def tree_broad(name, rng, h, spread, branches, sun, mid, dark):
@@ -122,6 +143,9 @@ def tree_pine(name, rng):
             mat = M["pine_sun"] if level > 0.7 and rng.random() < 0.7 else (M["pine_dark"] if rng.random() < 0.45 else M["pine"])
             # a fan: long along the branch, wide sideways, thin vertically (local Y is vertical after R(yaw, ~90))
             m.blob(T(*centre) @ R(yaw, pitch) @ S(length * 0.36, length * 0.16, length * 0.55), mat, 0.3, 1)
+            # needle sprigs bristling from the fan, so its outline is feathery
+            _leaves(m, rng, centre, (length * 0.32, length * 0.32, length * 0.12), length * 0.3, h, M["pine_sun"], M["pine"],
+                    M["pine_dark"], count=8, slim=0.4)
         z += 0.48 + rng.uniform(-0.05, 0.08)
         whorl += 1
     m.blob(T(0, 0, h + 0.1) @ S(0.16, 0.16, 0.5), M["pine_sun"], 0.1, 1)
@@ -191,7 +215,9 @@ def bush(name, rng, lumps):
         r = rng.uniform(0.3, 0.42) if i == 0 else rng.uniform(0.18, 0.3)
         z = r * 0.8 + rng.uniform(0.0, 0.35) * (1 - dist)
         mat = M["bush_sun"] if z > 0.55 else (M["bush_dark"] if z < 0.3 else M["bush"])
-        m.blob(T(math.cos(angle) * dist, math.sin(angle) * dist, z) @ S(r, r, r * 0.85), mat, 0.3, 1)
+        c = Vector((math.cos(angle) * dist, math.sin(angle) * dist, z))
+        m.blob(T(*c) @ S(r * 0.85, r * 0.85, r * 0.72), M["bush_dark"] if mat is not M["bush_sun"] else M["bush"], 0.3, 1)
+        _leaves(m, rng, c, (r * 0.85, r * 0.85, r * 0.72), 0.14, 0.9, M["bush_sun"], M["bush"], M["bush_dark"], count=18)
     return m.build()
 
 
