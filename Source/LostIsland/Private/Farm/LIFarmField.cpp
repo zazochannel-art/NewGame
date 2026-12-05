@@ -445,6 +445,10 @@ ALIGrainSilo::ALIGrainSilo()
 void ALIGrainSilo::BeginPlay()
 {
 	Super::BeginPlay();
+	if (LIAttachArtMesh(this, Collision, Visual->GetRelativeLocation(), TEXT("Silo")))
+	{
+		return; // own art (Blender); the code-built model below is the fallback
+	}
 
 	const FLinearColor Metal(0.78f, 0.80f, 0.80f);
 	const FLinearColor Band(0.55f, 0.58f, 0.60f);

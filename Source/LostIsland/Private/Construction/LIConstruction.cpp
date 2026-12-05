@@ -114,6 +114,12 @@ void ALIMaterialDepot::BeginPlay()
 
 void ALIMaterialDepot::BuildVisual()
 {
+	const TCHAR* ArtName = Material == ELIBuildMaterial::Gravel ? TEXT("Depot_Gravel")
+		: Material == ELIBuildMaterial::Lumber ? TEXT("Depot_Lumber") : Material == ELIBuildMaterial::Bricks ? TEXT("Depot_Bricks") : nullptr;
+	if (ArtName && LIAttachArtMesh(this, Collision, Visual->GetRelativeLocation(), ArtName))
+	{
+		return; // own art (Blender); the code-built model below is the fallback
+	}
 	FLILowPolyMesh Mesh;
 	Mesh.GroundShadingHeight = 40.f;
 	FRandomStream Random(int32(Material) * 97 + 11);
@@ -490,6 +496,10 @@ void ALIConstructionSite::Interact_Implementation(APawn* InstigatorPawn)
 
 void ALIConstructionSite::RebuildVisual()
 {
+	if (IsComplete() && !ArtMesh)
+	{
+		ArtMesh = LIAttachArtMesh(this, Root, FVector::ZeroVector, BuildingType == ELIBuildingType::House ? TEXT("House") : TEXT("Barn"));
+	}
 	FLILowPolyMesh Mesh;
 	Mesh.GroundShadingHeight = 60.f;
 	BuildModel(Mesh);
@@ -567,6 +577,10 @@ void ALIConstructionSite::BuildModel(FLILowPolyMesh& Mesh) const
 	AddSitePart(Mesh, SignPos + FVector(0.f, 70.f, 80.f), FVector(6.f, 6.f, 80.f), Stake);
 	AddSitePart(Mesh, SignPos + FVector(0.f, 0.f, 170.f), FVector(5.f, 90.f, 45.f), Board);
 	AddSitePart(Mesh, SignPos + FVector(6.f, 0.f, 185.f), FVector(2.f, 70.f, 16.f), Wall);
+	if (bComplete && ArtMesh)
+	{
+		return; // the finished building is the Blender model; only the site board stays code-built
+	}
 	if (!bComplete)
 	{
 		const float SX = Half.X + 60.f, SY = Half.Y + 60.f;

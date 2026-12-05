@@ -9,6 +9,7 @@
 
 class UBoxComponent;
 class UProceduralMeshComponent;
+class UStaticMeshComponent;
 class ALIDumpTruck;
 struct FLILowPolyMesh;
 
@@ -115,6 +116,9 @@ public:
 	int32 GetSiteIndex() const { return SiteIndex; }
 	ELIBuildingType GetBuildingType() const { return BuildingType; }
 	int32 GetDeliveredLoads() const { return DeliveredLoads; }
+
+	/** Dev only (LIArtShots): every load delivered at once, so the finished building shows. Authority. */
+	void DevComplete() { DeliveredLoads = GetTotalLoads(); RebuildVisual(); }
 	bool IsComplete() const;
 
 	/** Material the next load must be, None once complete. */
@@ -151,6 +155,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UProceduralMeshComponent> Visual;
+
+	/** Own art for the finished building (Blender, /Game/Art/Buildings), created on completion; null = code-built. */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> ArtMesh;
 
 	/** The site board: what the player looks at to read the site's needs. */
 	UPROPERTY(VisibleAnywhere, Category = "Components")

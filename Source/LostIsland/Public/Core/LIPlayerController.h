@@ -193,6 +193,13 @@ public:
 	UFUNCTION(Exec)
 	void LIGameTest(int32 bQuitWhenDone, const FString& Mode);
 
+	/**
+	 * Dev: finishes every building site, then photographs each farm-yard building (sites, silo, depots, fuel pump) from
+	 * a three-quarter view with the HUD off: Saved/Screenshots/.../LIArt_*.png. For checking new art (Tools/Blender).
+	 */
+	UFUNCTION(Exec)
+	void LIArtShots(int32 bQuitWhenDone);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;

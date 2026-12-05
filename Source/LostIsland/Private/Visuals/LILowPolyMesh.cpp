@@ -7,6 +7,9 @@
 #include "Materials/MaterialInterface.h"
 #include "Math/RandomStream.h"
 #include "ProceduralMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Visuals/LIVisualAssets.h"
 #include "UObject/Package.h"
 #include "GameFramework/Actor.h"
 #include "UObject/UObjectGlobals.h"
@@ -438,6 +441,30 @@ UProceduralMeshComponent* LICreateVisualComponent(AActor* Owner, USceneComponent
 	}
 	UProceduralMeshComponent* Component = NewObject<UProceduralMeshComponent>(Owner, NAME_None, RF_Transient);
 	Component->SetupAttachment(Parent ? Parent : Owner->GetRootComponent());
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Component->SetCanEverAffectNavigation(false);
+	Component->SetGenerateOverlapEvents(false);
+	Component->RegisterComponent();
+	Owner->AddInstanceComponent(Component);
+	return Component;
+}
+
+UStaticMeshComponent* LIAttachArtMesh(AActor* Owner, USceneComponent* Parent, const FVector& RelativeLocation, const TCHAR* Name)
+{
+	if (!Owner)
+	{
+		return nullptr;
+	}
+	const FString Path = FString::Printf(TEXT("/Game/Art/Buildings/SM_%s.SM_%s"), Name, Name);
+	UStaticMesh* Mesh = ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(Path));
+	if (!Mesh)
+	{
+		return nullptr;
+	}
+	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Owner, NAME_None, RF_Transient);
+	Component->SetStaticMesh(Mesh);
+	Component->SetupAttachment(Parent ? Parent : Owner->GetRootComponent());
+	Component->SetRelativeLocation(RelativeLocation);
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Component->SetCanEverAffectNavigation(false);
 	Component->SetGenerateOverlapEvents(false);
