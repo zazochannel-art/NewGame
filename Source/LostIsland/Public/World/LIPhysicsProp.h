@@ -87,6 +87,29 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Type)
 	int32 Variant = 0;
 
+	// Crates smash into planks when something hits them hard enough (a vehicle, a fall from a stack).
+	UFUNCTION()
+	void OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+
+	UFUNCTION()
+	void OnRep_Broken() { ShowBroken(); }
+
+	/** Hides the crate and throws its planks (every machine, locally). */
+	void ShowBroken();
+
+	UPROPERTY(ReplicatedUsing = OnRep_Broken)
+	bool bBroken = false;
+
+	/** Velocity of whatever smashed it, for the planks. */
+	UPROPERTY(Replicated)
+	FVector_NetQuantize BreakVelocity = FVector::ZeroVector;
+
+public:
+	/** Relative speed (cm/s) above which a crate breaks. */
+	static constexpr float CrateBreakSpeed = 450.f;
+	bool IsBroken() const { return bBroken; }
+	ELIPropType GetType() const { return Type; }
+
 };
 
 /** Crates, pallets, traffic cones: a box. */

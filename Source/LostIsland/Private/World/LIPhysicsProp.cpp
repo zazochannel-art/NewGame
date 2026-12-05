@@ -3,6 +3,8 @@
 #include "World/LIPhysicsProp.h"
 
 #include "Visuals/LILowPolyMesh.h"
+#include "Vehicles/LIVehicle.h"
+#include "World/LIDebris.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -101,6 +103,8 @@ void ALIPhysicsProp::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(ALIPhysicsProp, Type, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(ALIPhysicsProp, Variant, COND_InitialOnly);
+	DOREPLIFETIME(ALIPhysicsProp, bBroken);
+	DOREPLIFETIME(ALIPhysicsProp, BreakVelocity);
 }
 
 void ALIPhysicsProp::Setup(ELIPropType InType, int32 InVariant)
@@ -138,6 +142,11 @@ void ALIPhysicsProp::BeginPlay()
 	{
 		// Clients follow the replicated movement (the engine turns their simulation on to match).
 		Body->SetSimulatePhysics(true);
+		if (Type == ELIPropType::Crate)
+		{
+			Body->SetNotifyRigidBodyCollision(true);
+			Body->OnComponentHit.AddDynamic(this, &ALIPhysicsProp::OnBodyHit);
+		}
 	}
 }
 
@@ -308,5 +317,53 @@ void ALIPhysicsPropRound::ShapeBody()
 	if (UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Body))
 	{
 		Capsule->SetCapsuleSize(BaleRadius, BaleHalfLength);
+	}
+}
+
+void ALIPhysicsProp::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (bBroken || !Body || GetGameTimeSinceCreation() < 2.f) // let a fresh stack settle first
+	{
+		return;
+	}
+	// How hard the knock was: the change of speed it gave the crate, or a vehicle ramming it.
+	const float DeltaV = NormalImpulse.Size() / FMath::Max(Body->GetMass(), 1.f);
+	const ALIVehicle* Vehicle = Cast<ALIVehicle>(OtherActor);
+	if (DeltaV < CrateBreakSpeed && !(Vehicle && Vehicle->GetSpeedKmh() > 18.f))
+	{
+		return;
+	}
+	bBroken = true;
+	BreakVelocity = OtherComp && OtherComp->IsSimulatingPhysics() ? OtherComp->GetPhysicsLinearVelocity() : Body->GetPhysicsLinearVelocity();
+	ShowBroken();
+	SetLifeSpan(2.f); // gone for everyone; the planks are local and fade on their own
+}
+
+void ALIPhysicsProp::ShowBroken()
+{
+	if (!Body || Body->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+	{
+		return; // already shown
+	}
+	Body->SetSimulatePhysics(false);
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	if (Visual)
+	{
+		Visual->SetVisibility(false);
+	}
+	if (ArtMesh)
+	{
+		ArtMesh->SetVisibility(false);
+	}
+	// Planks burst out from the crate and carry on the way the hit went.
+	const FTransform Frame = Body->GetComponentTransform();
+	const FVector Push = FVector(BreakVelocity) * 0.45f;
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		const FVector Local(FMath::FRandRange(-30.f, 30.f), FMath::FRandRange(-30.f, 30.f), FMath::FRandRange(-25.f, 30.f));
+		const FVector Out = Frame.TransformVector(Local).GetSafeNormal();
+		const FRotator Rotation = Frame.Rotator() + FRotator(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(0.f, 180.f), FMath::FRandRange(-60.f, 60.f));
+		ALIDebris::Spawn(GetWorld(), TEXT("Plank"), FTransform(Rotation, Frame.TransformPosition(Local)), FVector(76.f, 24.f, 4.f),
+			FLinearColor(0.66f, 0.48f, 0.27f), Push + Out * FMath::FRandRange(200.f, 380.f) + FVector(0.f, 0.f, 260.f), 3.f, 6.f);
 	}
 }

@@ -30,6 +30,8 @@ M = {
     "straw_end": make_material("M_LI_StrawEnd", (0.74, 0.58, 0.29)),
     "straw_dark": make_material("M_LI_StrawDark", (0.62, 0.47, 0.22)),
     "net": make_material("M_LI_BaleNet", (0.90, 0.90, 0.86)),
+    "fence": make_material("M_LI_FenceWood", (0.82, 0.64, 0.42)),
+    "fence_post": make_material("M_LI_FencePost", (0.58, 0.42, 0.26)),
 }
 
 
@@ -110,6 +112,29 @@ def hay_bale(name, rng):
     return m.build()
 
 
+def plank(name, rng):
+    """Loose crate plank: the debris a smashed crate breaks into (centred on its origin)."""
+    m = Model(name, rng)
+    m.box((0, 0, 0), (0.38, 0.12, 0.02), M["crate"])
+    m.box((0.3, 0, 0.022), (0.045, 0.11, 0.008), M["crate_dark"])  # a bit of batten still nailed on
+    return m.build()
+
+
+def fence_post(name, rng):
+    """Fence post standing on its origin, 1.15 m tall, with a rounded cap."""
+    m = Model(name, rng)
+    m.box((0, 0, 0.55), (0.065, 0.065, 0.55), M["fence_post"])
+    m.blob(T(0, 0, 1.1) @ S(0.075, 0.075, 0.05), M["fence_post"], 0.0, 1)
+    return m.build()
+
+
+def fence_rail(name, rng):
+    """Fence rail, 2 m along X, centred on its origin (the game stretches it to the bay length)."""
+    m = Model(name, rng)
+    m.box((0, 0, 0), (1.0, 0.025, 0.07), M["fence"])
+    return m.build()
+
+
 def build_all():
     rng = random.Random(SEED)
     return [
@@ -120,6 +145,9 @@ def build_all():
         cone("Cone", rng),
         pallet("Pallet", rng),
         hay_bale("HayBale", rng),
+        plank("Plank", rng),
+        fence_post("Fence_Post", rng),
+        fence_rail("Fence_Rail", rng),
     ]
 
 

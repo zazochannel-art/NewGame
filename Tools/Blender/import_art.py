@@ -14,7 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PACKS = [
     ("li_nature.glb", "/Game/Art/Nature", ["Tree_Round", "Tree_RoundB", "Tree_Pine", "Tree_Birch", "Rock_Boulder",
                                            "Rock_Flat", "Rock_Tall", "Bush_Round", "Bush_Wide", "Grass_Clump"]),
-    ("li_props.glb", "/Game/Art/Props", ["Crate", "Barrel_Blue", "Barrel_Red", "Barrel_Green", "Cone", "Pallet", "HayBale"]),
+    ("li_props.glb", "/Game/Art/Props", ["Crate", "Barrel_Blue", "Barrel_Red", "Barrel_Green", "Cone", "Pallet", "HayBale",
+                                       "Plank", "Fence_Post", "Fence_Rail"]),
     ("li_buildings.glb", "/Game/Art/Buildings", ["Barn", "House", "Silo", "Depot_Gravel", "Depot_Lumber",
                                                  "Depot_Bricks", "FuelPump"]),
     ("li_vehicles.glb", "/Game/Art/Vehicles", [v + p for v in ("Tractor", "Pickup", "Offroader", "Buggy", "Bulldozer")

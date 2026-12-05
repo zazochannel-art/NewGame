@@ -297,6 +297,7 @@ void ALIFarmAnimal::ThinkServer(float DeltaSeconds)
 		FCollisionObjectQueryParams Obstacles(ECC_WorldStatic);
 		Obstacles.AddObjectTypesToQuery(ECC_WorldDynamic);
 		Obstacles.AddObjectTypesToQuery(ECC_PhysicsBody);
+		Obstacles.AddObjectTypesToQuery(ECC_Destructible); // fences and loose props
 		const FVector Chest(0.f, 0.f, Info.BoxCenter.Z);
 		const FVector Ahead = Step.GetSafeNormal() * (Info.BoxExtent.X + 15.f);
 		bool bBlocked = World->LineTraceSingleByObjectType(Hit, FVector(Location.X, Location.Y, GroundZ) + Chest,
