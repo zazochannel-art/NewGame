@@ -78,12 +78,12 @@ def grass():
     blades = periodic(256) * 0.6 + periodic(128) * 0.4
     dry = stretch(fbm(6, 4), 0.55, 0.8)
     flecks = stretch(periodic(200), 0.82, 0.95)
-    base = mix((0.20, 0.36, 0.11), (0.38, 0.56, 0.18), clumps * 0.7 + blades * 0.3)
-    base = mix(base, (0.55, 0.56, 0.24), dry * 0.55)
-    base = mix(base, (0.62, 0.72, 0.30), flecks * 0.5)
-    base *= (0.8 + 0.25 * blades)[..., None]
+    base = mix((0.30, 0.54, 0.15), (0.46, 0.70, 0.22), clumps * 0.85 + blades * 0.15)  # cartoon: soft, bright, little fine noise
+    base = mix(base, (0.62, 0.66, 0.26), dry * 0.35)
+    base = mix(base, (0.66, 0.80, 0.32), flecks * 0.3)
+    base *= (0.93 + 0.1 * blades)[..., None]
     save("T_LI_Grass_D", base)
-    save("T_LI_Grass_N", normal_map(clumps * 0.6 + blades * 0.8, 6.0), color=False)
+    save("T_LI_Grass_N", normal_map(clumps * 0.6 + blades * 0.8, 2.5), color=False)
 
 
 def forest_floor():
@@ -91,12 +91,12 @@ def forest_floor():
     leaves = stretch(periodic(90) * 0.6 + periodic(45) * 0.4, 0.55, 0.75)
     moss = stretch(fbm(8, 4), 0.58, 0.72)
     twigs = stretch(ridged(40, 2), 0.93, 0.99)
-    base = mix((0.30, 0.22, 0.14), (0.46, 0.36, 0.24), soil)
-    base = mix(base, (0.52, 0.40, 0.22), leaves * 0.6)
-    base = mix(base, (0.24, 0.34, 0.13), moss * 0.85)
-    base = mix(base, (0.20, 0.14, 0.09), twigs * 0.6)
+    base = mix((0.50, 0.40, 0.26), (0.62, 0.50, 0.32), soil)  # warm, light cartoon earth
+    base = mix(base, (0.70, 0.52, 0.26), leaves * 0.5)
+    base = mix(base, (0.40, 0.58, 0.22), moss * 0.85)
+    base = mix(base, (0.38, 0.28, 0.18), twigs * 0.5)
     save("T_LI_ForestFloor_D", base)
-    save("T_LI_ForestFloor_N", normal_map(soil * 0.5 + leaves * 0.6 - twigs * 0.4, 5.0), color=False)
+    save("T_LI_ForestFloor_N", normal_map(soil * 0.5 + leaves * 0.6 - twigs * 0.4, 2.5), color=False)
 
 
 def rock():
@@ -104,11 +104,11 @@ def rock():
     cracks = stretch(ridged(10, 4), 0.9, 0.985)
     grain = periodic(256) * 0.5 + periodic(128) * 0.5
     lichen = stretch(fbm(14, 3), 0.68, 0.78)
-    base = mix((0.36, 0.35, 0.33), (0.58, 0.56, 0.52), large * 0.8 + grain * 0.2)
-    base = mix(base, (0.22, 0.21, 0.20), cracks * 0.6)
+    base = mix((0.52, 0.51, 0.49), (0.74, 0.72, 0.68), large * 0.85 + grain * 0.15)
+    base = mix(base, (0.42, 0.41, 0.40), cracks * 0.35)
     base = mix(base, (0.56, 0.58, 0.40), lichen * 0.35)
     save("T_LI_Rock_D", base)
-    save("T_LI_Rock_N", normal_map(large * 2.0 - cracks * 0.8 + grain * 0.3, 8.0), color=False)
+    save("T_LI_Rock_N", normal_map(large * 2.0 - cracks * 0.8 + grain * 0.3, 4.0), color=False)
 
 
 def sand():
@@ -121,7 +121,7 @@ def sand():
     base = mix((0.74, 0.66, 0.50), (0.88, 0.81, 0.65), patches * 0.6 + ripples * 0.25 + grain * 0.15)
     base = mix(base, (0.96, 0.93, 0.86), shells * 0.6)
     save("T_LI_Sand_D", base)
-    save("T_LI_Sand_N", normal_map(ripples * 0.5 + grain * 0.4, 4.0), color=False)
+    save("T_LI_Sand_N", normal_map(ripples * 0.5 + grain * 0.4, 2.0), color=False)
 
 
 def macro():

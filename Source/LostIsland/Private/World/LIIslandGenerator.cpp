@@ -1194,7 +1194,7 @@ namespace
 
 	const FLinearColor DecorationColors[] = {
 		FLinearColor(0.38f, 0.62f, 0.22f),  // Grass
-		FLinearColor(0.18f, 0.40f, 0.15f),  // ForestGrass
+		FLinearColor(0.24f, 0.50f, 0.18f),  // ForestGrass
 		FLinearColor(0.70f, 0.68f, 0.36f),  // DryGrass
 		FLinearColor(0.95f, 0.95f, 0.90f),  // FlowerWhite
 		FLinearColor(0.98f, 0.82f, 0.18f),  // FlowerYellow

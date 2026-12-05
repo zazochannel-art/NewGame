@@ -1,5 +1,6 @@
 # Shared helpers for LOST ISLAND's Blender model scripts (make_nature.py, make_buildings.py).
 # Models are built from code with bmesh: flat-shaded low-poly, one material per colour, metres, standing on the origin.
+import colorsys
 import math
 import os
 import sys
@@ -11,9 +12,16 @@ from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "Export")
 
+# Cartoon look: rounded corners, smooth curved surfaces, brighter colours, darker undersides instead of random facets.
+SATURATION = 1.25
+BEVEL_MAX = 0.12  # metres
+SMOOTH_ANGLE = 40.0  # degrees: edges sharper than this stay crisp
+
 
 def linear(r, g, b):
-    """sRGB 0..1 -> linear (glTF base colours are linear)."""
+    """sRGB 0..1 -> linear (glTF base colours are linear), with the cartoon saturation boost."""
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    r, g, b = colorsys.hsv_to_rgb(h, min(1.0, s * SATURATION), min(1.0, v * 1.04))
     return tuple(c ** 2.2 for c in (r, g, b))
 
 
@@ -61,6 +69,7 @@ class Model:
         return self.mats.index(mat)
 
     def _finish(self, verts, mat, jitter=0.0, top=None, top_z=0.7, alt=None, alt_chance=0.35):
+        jitter *= 0.35  # softer, rounder silhouettes
         if jitter > 0.0:
             center = sum((v.co for v in verts), Vector()) / len(verts)
             for v in verts:
@@ -72,8 +81,8 @@ class Model:
             f.normal_update()
             if up is not None and f.normal.z > top_z:
                 f.material_index = up
-            elif other is not None and self.rng.random() < alt_chance:
-                f.material_index = other  # a second shade on random facets
+            elif other is not None and f.normal.z < -0.15:
+                f.material_index = other  # darker underside: two-tone cartoon shading
             else:
                 f.material_index = base
         return faces
@@ -82,18 +91,26 @@ class Model:
         """Axis box with half extents `half`, centred on `center`, optionally rotated (a 4x4 matrix) about its centre."""
         matrix = T(*center) @ (rot if rot is not None else Matrix.Identity(4)) @ S(*(h * 2.0 for h in half))
         res = bmesh.ops.create_cube(self.bm, size=1.0, matrix=matrix)
+        offset = min(min(half) * 0.3, BEVEL_MAX)
+        if offset > 0.002:  # rounded corners
+            edges = list({e for v in res["verts"] for e in v.link_edges})
+            bev = bmesh.ops.bevel(self.bm, geom=edges, offset=offset, segments=3, profile=0.5, affect="EDGES",
+                                  clamp_overlap=True)
+            return self._finish([v for v in set(res["verts"]) | set(bev["verts"]) if v.is_valid], mat)
         return self._finish(res["verts"], mat)
 
     def cone(self, matrix, segments, r1, r2, depth, mat, jitter=0.0, top=None, top_z=0.7, alt=None):
         # bmesh cones are centred on the origin; shift so they stand on it (0..depth along +Z).
+        segments = max(segments * 2, 12)  # round, not faceted
         res = bmesh.ops.create_cone(self.bm, cap_ends=True, cap_tris=False, segments=segments,
                                     radius1=r1, radius2=max(r2, 0.0), depth=depth,
                                     matrix=matrix @ Matrix.Translation((0, 0, depth / 2)))
         return self._finish(res["verts"], mat, jitter, top, top_z, alt)
 
     def blob(self, matrix, mat, jitter=0.15, subdiv=1, top=None, top_z=0.7, alt=None):
-        res = bmesh.ops.create_icosphere(self.bm, subdivisions=subdiv, radius=1.0, matrix=matrix)
-        return self._finish(res["verts"], mat, jitter, top, top_z, alt)
+        res = bmesh.ops.create_icosphere(self.bm, subdivisions=min(subdiv + 1, 3), radius=1.0, matrix=matrix)
+        # one clean colour per blob: patches on a smooth sphere read as camouflage, not cartoon
+        return self._finish(res["verts"], mat, jitter)
 
     def prism(self, profile, x0, x1, mat):
         """A convex YZ profile (list of (y, z), any winding) extruded along X from x0 to x1 (gables, roof caps)."""
@@ -128,7 +145,8 @@ class Model:
         self.bm.to_mesh(mesh)
         self.bm.free()
         for poly in mesh.polygons:
-            poly.use_smooth = False  # faceted low-poly look
+            poly.use_smooth = True  # smooth curved surfaces...
+        mesh.set_sharp_from_angle(angle=math.radians(SMOOTH_ANGLE))  # ...with crisp hard edges
         for mat in self.mats:
             mesh.materials.append(mat)
         obj = bpy.data.objects.new(self.name, mesh)
