@@ -20,6 +20,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
 
 #define LOCTEXT_NAMESPACE "LIHUD"
 
@@ -357,7 +358,7 @@ void ALIHUD::DrawSurvivalBars(const ALICharacter* Character)
 	{
 		float LW = 0.f, LH = 0.f;
 		GetTextSize(*Label, LW, LH, GEngine ? GEngine->GetSmallFont() : nullptr, 1.f);
-		BarLabelWidth = FMath::Max(BarLabelWidth, LW + 22.f);
+		BarLabelWidth = FMath::Max(BarLabelWidth, LW + 40.f);
 	}
 
 	// Breath only shows while it is being used (under water) or refilling.
@@ -367,20 +368,20 @@ void ALIHUD::DrawSurvivalBars(const ALICharacter* Character)
 	DrawPanel(X - 12.f, Y - 11.f - Extra, BarLabelWidth + BarSize.X + 62.f, Spacing * 4.f + 8.f + Extra);
 	if (BreathPercent < 0.999f)
 	{
-		DrawBar(X, Y - Spacing, BreathPercent, BreathPercent > 0.f ? ThirstColor : HealthColor, AirLabel);
+		DrawBar(X, Y - Spacing, BreathPercent, BreathPercent > 0.f ? ThirstColor : HealthColor, AirLabel, TEXT("Air"));
 	}
 
-	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Health), HealthColor, HealthLabel);
+	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Health), HealthColor, HealthLabel, TEXT("Health"));
 	Y += Spacing;
-	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Hunger), HungerColor, FoodLabel);
+	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Hunger), HungerColor, FoodLabel, TEXT("Food"));
 	Y += Spacing;
-	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Thirst), ThirstColor, WaterLabel);
+	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Thirst), ThirstColor, WaterLabel, TEXT("Water"));
 	Y += Spacing;
 	DrawBar(X, Y, Survival->GetStatPercent(ELISurvivalStat::Stamina),
-		Survival->IsExhausted() ? ExhaustedColor : StaminaColor, StaminaLabel);
+		Survival->IsExhausted() ? ExhaustedColor : StaminaColor, StaminaLabel, TEXT("Stamina"));
 }
 
-void ALIHUD::DrawBar(float X, float Y, float Percent, const FLinearColor& Color, const FString& Label)
+void ALIHUD::DrawBar(float X, float Y, float Percent, const FLinearColor& Color, const FString& Label, const TCHAR* Icon)
 {
 	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
 	const float LabelWidth = BarLabelWidth;
@@ -390,8 +391,31 @@ void ALIHUD::DrawBar(float X, float Y, float Percent, const FLinearColor& Color,
 	const float BarY = Y + (TH - BarSize.Y) * 0.5f; // the bar is centred on its label
 
 	// Colour key, label, slim track with a two-tone fill (lighter upper half), and the value on the right.
-	DrawRect(Color, X, BarY + 1.f, 3.f, BarSize.Y - 2.f);
-	DrawText(Label, FLinearColor(1.f, 1.f, 1.f, 0.85f), X + 9.f, Y, Font, 1.f);
+	// The stat's icon in its colour (heart, apple, drop, bolt, bubbles); a colour key when the icon art is missing.
+	UTexture2D* IconTexture = nullptr;
+	if (Icon)
+	{
+		static TMap<FString, TWeakObjectPtr<UTexture2D>> IconCache;
+		TWeakObjectPtr<UTexture2D>& Cached = IconCache.FindOrAdd(Icon);
+		if (!Cached.IsValid())
+		{
+			const FString Name = FString::Printf(TEXT("T_LI_Icon_%s"), Icon);
+			Cached = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Art/UI/%s.%s"), *Name, *Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		IconTexture = Cached.Get();
+	}
+	const float IconSize = 18.f;
+	if (IconTexture)
+	{
+		const float IconY = Y + (TH - IconSize) * 0.5f;
+		DrawTexture(IconTexture, X + 1.f, IconY + 1.f, IconSize, IconSize, 0.f, 0.f, 1.f, 1.f, FLinearColor(0.f, 0.f, 0.f, 0.5f)); // soft drop shadow
+		DrawTexture(IconTexture, X, IconY, IconSize, IconSize, 0.f, 0.f, 1.f, 1.f, FLinearColor::LerpUsingHSV(Color, FLinearColor::White, 0.15f));
+	}
+	else
+	{
+		DrawRect(Color, X, BarY + 1.f, 3.f, BarSize.Y - 2.f);
+	}
+	DrawText(Label, FLinearColor(1.f, 1.f, 1.f, 0.85f), X + (IconTexture ? IconSize + 7.f : 9.f), Y, Font, 1.f);
 	const float TrackX = X + LabelWidth;
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), TrackX, BarY, BarSize.X, BarSize.Y);
 	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.06f), TrackX, BarY, BarSize.X, 1.f);

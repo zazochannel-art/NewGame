@@ -41,6 +41,9 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
 #include "Materials/MaterialExpressionCameraPositionWS.h"
+#include "Materials/MaterialExpressionCameraVectorWS.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
 #endif
 
 /**
@@ -801,7 +804,70 @@ return lerp(Color.rgb, Color.rgb * 0.22, edge * 0.85);
 		LIMaterialGraph::RecompileMaterial(Material);
 		return Material;
 	}
+
+	/**
+	 * Dust and pollen motes: unlit, additive, soft round glow on a small sphere (bright in the middle, gone at the rim),
+	 * faded out right at the camera and in the distance. Brightness (a parameter) follows the daylight.
+	 */
+	UMaterial* BuildDustMaterial()
+	{
+		UMaterial* Material = NewTransientMaterial(TEXT("M_LI_Dust"));
+		Material->BlendMode = BLEND_Additive;
+		Material->SetShadingModel(MSM_Unlit);
+		Material->bUsedWithInstancedStaticMeshes = true;
+		UMaterialExpressionVertexNormalWS* Normal = AddExpression<UMaterialExpressionVertexNormalWS>(Material, -900, 0);
+		UMaterialExpressionCameraVectorWS* View = AddExpression<UMaterialExpressionCameraVectorWS>(Material, -900, 100);
+		UMaterialExpressionPixelDepth* Depth = AddExpression<UMaterialExpressionPixelDepth>(Material, -900, 200);
+		UMaterialExpressionScalarParameter* Brightness = AddExpression<UMaterialExpressionScalarParameter>(Material, -900, 300);
+		UMaterialExpressionCustom* Glow = AddExpression<UMaterialExpressionCustom>(Material, -500, 100);
+		if (!Normal || !View || !Depth || !Brightness || !Glow)
+		{
+			return nullptr;
+		}
+		Brightness->ParameterName = TEXT("Brightness");
+		Brightness->DefaultValue = 1.f;
+		Glow->Description = TEXT("LI dust mote");
+		Glow->OutputType = CMOT_Float3;
+		Glow->Code = TEXT(R"HLSL(
+float f = saturate(dot(normalize(N), normalize(V)));
+f = f * f * f * f;
+float fade = saturate((D - 40.0) / 160.0) * (1.0 - saturate((D - 400.0) / 450.0));
+return float3(1.0, 0.9, 0.72) * (0.35 * f * fade * B);
+)HLSL");
+		Glow->Inputs.Reset();
+		const TPair<const TCHAR*, UMaterialExpression*> Pins[] = { { TEXT("N"), Normal }, { TEXT("V"), View }, { TEXT("D"), Depth }, { TEXT("B"), Brightness } };
+		for (const TPair<const TCHAR*, UMaterialExpression*>& Pin : Pins)
+		{
+			FCustomInput Input;
+			Input.InputName = Pin.Key;
+			Input.Input.Connect(0, Pin.Value);
+			Glow->Inputs.Add(Input);
+		}
+		if (!LIMaterialGraph::ConnectMaterialProperty(Glow, TEXT(""), MP_EmissiveColor))
+		{
+			return nullptr;
+		}
+		LIMaterialGraph::RecompileMaterial(Material);
+		return Material;
+	}
 #endif // WITH_EDITOR
+}
+
+UMaterialInterface* LIGetDustMaterial()
+{
+#if WITH_EDITOR
+	static TWeakObjectPtr<UMaterial> Cached;
+	static bool bTried = false;
+	if (!bTried)
+	{
+		bTried = true;
+		Cached = BuildDustMaterial();
+		UE_LOG(LogLostIsland, Log, TEXT("Dust material %s."), Cached.IsValid() ? TEXT("built") : TEXT("unavailable"));
+	}
+	return Cached.Get();
+#else
+	return nullptr;
+#endif
 }
 
 UMaterialInterface* LIGetOutlineMaterial()

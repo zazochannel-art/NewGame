@@ -33,7 +33,8 @@ protected:
 	void DrawInteractionPrompt(const class ALICharacter* Character, float CenterX, float CenterY);
 	void DrawVehicleHUD(const class ALIVehicle* Vehicle);
 	void DrawSurvivalBars(const class ALICharacter* Character);
-	void DrawBar(float X, float Y, float Percent, const FLinearColor& Color, const FString& Label);
+	/** Icon: optional white shape (T_LI_Icon_*) drawn in the bar's colour before the label. */
+	void DrawBar(float X, float Y, float Percent, const FLinearColor& Color, const FString& Label, const TCHAR* Icon = nullptr);
 	/** Translucent dark panel with softly cut corners and a faint rim (the modern HUD's cards). */
 	void DrawPanel(float X, float Y, float W, float H, float Alpha = 0.55f, float Corner = 4.f);
 	/** Thin outline inside a box. */

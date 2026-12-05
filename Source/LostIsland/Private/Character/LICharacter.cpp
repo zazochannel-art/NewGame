@@ -46,6 +46,7 @@
 #include "TimerManager.h"
 #include "Visuals/LILowPolyMesh.h"
 #include "Visuals/LIVisualAssets.h"
+#include "Visuals/LIAmbientDust.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
@@ -98,6 +99,8 @@ ALICharacter::ALICharacter()
 	InteractionComponent = CreateDefaultSubobject<ULIInteractionComponent>(TEXT("Interaction"));
 	SurvivalComponent = CreateDefaultSubobject<ULISurvivalComponent>(TEXT("Survival"));
 	InventoryComponent = CreateDefaultSubobject<ULIInventoryComponent>(TEXT("Inventory"));
+	// Dust and pollen floating around the local player's camera (visual only).
+	CreateDefaultSubobject<ULIAmbientDust>(TEXT("AmbientDust"));
 	CraftingComponent = CreateDefaultSubobject<ULICraftingComponent>(TEXT("Crafting"));
 
 	// Standard UE mannequin alignment for when a skeletal mesh is assigned.
