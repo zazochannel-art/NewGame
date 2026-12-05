@@ -62,5 +62,5 @@ protected:
 	FText PromptText;
 
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Water")
-	FLinearColor WaterColor = FLinearColor(0.1f, 0.5f, 0.8f);
+	FLinearColor WaterColor = FLinearColor(0.010f, 0.042f, 0.048f); // deep, slightly green spring water (linear: reads as dark teal)
 };

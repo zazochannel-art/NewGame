@@ -39,6 +39,8 @@ M = {
     "flower_red": make_material("M_LI_FlowerRed", (0.88, 0.25, 0.22)),
     "flower_yellow": make_material("M_LI_FlowerYellow", (0.97, 0.80, 0.22)),
     "leaf": make_material("M_LI_BLeaf", (0.30, 0.52, 0.22)),
+    "leaf_dark": make_material("M_LI_BLeafDark", (0.16, 0.32, 0.13)),
+    "leaf_sun": make_material("M_LI_BLeafSun", (0.42, 0.62, 0.25)),
     "gravel": make_material("M_LI_Gravel", (0.57, 0.56, 0.52)),
     "gravel_light": make_material("M_LI_GravelLight", (0.70, 0.68, 0.63)),
     "board": make_material("M_LI_Board", (0.92, 0.88, 0.78)),
@@ -230,8 +232,29 @@ def house(name, rng):
     window(m, (-hx - 0.02, 0, base + 1.7), -1, shutters=M["shutter"])
     # small bushes along the front
     for y in (-2.9, 2.9):
-        m.blob(T(hx + 0.5, y, 0.3) @ S(0.45, 0.45, 0.38), M["leaf"], 0.14, 2)
+        shrub(m, Vector((hx + 0.5, y, 0.0)))
     return m.build()
+
+
+def shrub(m, at):
+    """A clipped garden shrub ~0.9 m wide: a few shaded lumps bristling with single leaves, lit ones on top."""
+    rng = random.Random(7700 + int(at.y * 10))  # own stream, so the other buildings keep their shapes
+    for k in range(5):
+        a = k / 5 * math.tau + rng.uniform(-0.3, 0.3)
+        d = 0.0 if k == 0 else rng.uniform(0.16, 0.26)
+        r = 0.3 if k == 0 else rng.uniform(0.17, 0.23)
+        c = at + Vector((math.cos(a) * d, math.sin(a) * d, r * 0.85 + (0.12 if k == 0 else 0.0)))
+        m.blob(T(*c) @ S(r * 0.75, r * 0.75, r * 0.65), M["leaf_dark"], 0.0, 1)
+        for _ in range(16):
+            n = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1) + 0.4)).normalized()
+            base = c + Vector((n.x * r * 0.75, n.y * r * 0.75, n.z * r * 0.65)) * rng.uniform(0.8, 1.0)
+            tip_dir = (n + Vector((rng.uniform(-0.5, 0.5), rng.uniform(-0.5, 0.5), rng.uniform(-0.3, 0.3)))).normalized()
+            side = tip_dir.cross(Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), 1.0))).normalized()
+            L = rng.uniform(0.1, 0.16)
+            w = L * 0.45
+            mid = base + tip_dir * L * 0.45
+            mat = M["leaf_sun"] if n.z > 0.4 and c.z > 0.3 else (M["leaf_dark"] if n.z < -0.5 else M["leaf"])
+            m.tri_strip([base, mid + side * w * 0.5, mid - side * w * 0.5, base + tip_dir * L - Vector((0, 0, L * 0.15))], mat)
 
 
 # ---------------------------------------------------------------- grain silo: r 2.5 m, 8.2 m + roof, hopper at +X

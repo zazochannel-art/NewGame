@@ -181,10 +181,10 @@ def tree_birch(name, rng):
 
 # ---------------------------------------------------------------- rocks (~1.7 m wide, fitted in game)
 
-def _rock_shape(m, rng, centre, scale, mat, top, alt, cuts, top_z=0.8):
+def _rock_shape(m, rng, centre, scale, mat, top, alt, cuts, top_z=0.8, subdiv=4):
     """A weathered stone: a dense sphere roughened with layered noise, sliced by a few fracture planes (flat broken
     faces with crisp edges) and banded by faint horizontal strata, so it reads as rock rather than a smooth lump."""
-    res = bmesh.ops.create_icosphere(m.bm, subdivisions=4, radius=1.0, matrix=T(*centre) @ R(rng.uniform(0, 360)) @ S(*scale))
+    res = bmesh.ops.create_icosphere(m.bm, subdivisions=subdiv, radius=1.0, matrix=T(*centre) @ R(rng.uniform(0, 360)) @ S(*scale))
     verts = res["verts"]
     seed = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), rng.uniform(-50, 50)))
     c = Vector(centre)
@@ -221,12 +221,12 @@ def rock(name, rng, scale, moss):
 def pebble(name, rng):
     """A small flat stone, modelled 1 m across (the game scales it like the old 1 m sphere)."""
     m = Model(name, rng)
-    faces = m.blob(T(0, 0, 0.12) @ R(rng.uniform(0, 360)) @ S(0.5, 0.42, 0.3), M["rock"], 0.35, 1,
-                   top=M["rock_light"], top_z=0.6, alt=M["rock_dark"])
+    # a water-worn stone: rounded, with one or two chipped flats and a lighter, dry top
+    faces = _rock_shape(m, rng, (0, 0, 0.12), (0.5, 0.42, 0.3), M["rock"], M["rock_light"], M["rock_dark"], cuts=2,
+                        top_z=0.6, subdiv=3)
     for v in {v for f in faces for v in f.verts}:
         v.co.z = max(v.co.z, 0.0)
     return m.build()
-
 
 # ---------------------------------------------------------------- bushes (~1.3 m wide)
 
