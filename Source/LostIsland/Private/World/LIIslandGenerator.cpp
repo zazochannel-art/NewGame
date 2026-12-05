@@ -1374,7 +1374,12 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 		if (bRealGrass)
 		{
 			Deco->SetStaticMesh(GrassAsset);
-			Deco->SetMaterial(0, nullptr); // the asset's own material
+			// Tinted per kind (green, forest, dry): the imported glTF materials render black on instanced meshes.
+			UMaterialInterface* Tint = LIGetTintedMaterial(DecorationColors[Kind]);
+			for (int32 Slot = 0; Slot < FMath::Max(1, GrassAsset->GetStaticMaterials().Num()); ++Slot)
+			{
+				Deco->SetMaterial(Slot, Tint);
+			}
 		}
 		else if (UMaterialInterface* Material = LIGetTintedMaterial(DecorationColors[Kind]))
 		{

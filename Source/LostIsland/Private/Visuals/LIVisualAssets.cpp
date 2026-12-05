@@ -34,8 +34,23 @@ ULIVisualAssets::ULIVisualAssets()
 	MetalMaterial    = Material(TEXT("M_Metal_Brushed_Nickel"));
 	RustMaterial     = Material(TEXT("M_Metal_Rust"));
 
-	RockMeshes.Add(FSoftObjectPath(TEXT("/Game/StarterContent/Props/SM_Rock.SM_Rock")));
-	BushMeshes.Add(FSoftObjectPath(TEXT("/Game/StarterContent/Props/SM_Bush.SM_Bush")));
+	// Own low-poly nature pack, built in Blender (Tools/Blender/make_nature.py, imported by import_nature.py).
+	const TCHAR* Nature = TEXT("/Game/Art/Nature/");
+	auto NatureMesh = [Nature](const TCHAR* Name)
+	{
+		return FSoftObjectPath(FString::Printf(TEXT("%sSM_%s.SM_%s"), Nature, Name, Name));
+	};
+	for (const TCHAR* Name : { TEXT("Tree_Round"), TEXT("Tree_RoundB"), TEXT("Tree_Pine"), TEXT("Tree_Birch") })
+	{
+		TreeMeshes.Add(NatureMesh(Name));
+	}
+	for (const TCHAR* Name : { TEXT("Rock_Boulder"), TEXT("Rock_Flat"), TEXT("Rock_Tall") })
+	{
+		RockMeshes.Add(NatureMesh(Name));
+	}
+	BushMeshes.Add(NatureMesh(TEXT("Bush_Round")));
+	BushMeshes.Add(NatureMesh(TEXT("Bush_Wide")));
+	GrassMeshes.Add(NatureMesh(TEXT("Grass_Clump")));
 
 	// Third Person (Add Feature or Content Pack -> Blueprint -> Third Person). In UE 5.8 the files come from
 	// Templates/TemplateResources/High/Characters/Content (mounted as /Game/Characters); paths verified on 5.8.4.
