@@ -1565,7 +1565,7 @@ FLinearColor ALIIslandGenerator::GetTerrainBlendWeights(const FVector2D& LocalXY
 		const float Road = GetRoadWeight(LocalXY);
 		const float Yard = GetYardWeight(LocalXY) * 0.8f;
 		const float Bare = FMath::Max(Road, Yard);
-		Weights = FMath::Lerp(Weights, FLinearColor(0.f, Yard * 0.35f, 0.f, 1.f - Yard * 0.35f), Bare);
+		Weights = FMath::Lerp(Weights, FLinearColor(0.f, Yard * 0.3f, 0.35f, 0.65f - Yard * 0.3f), Bare); // packed earth: dirt, some sand, gravel in the yard
 	}
 	const float Sum = Weights.R + Weights.G + Weights.B + Weights.A;
 	if (Sum > KINDA_SMALL_NUMBER)

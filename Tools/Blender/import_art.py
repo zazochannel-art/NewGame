@@ -2,6 +2,7 @@
 #   Export/li_nature.glb    (make_nature.py)    -> /Game/Art/Nature     trees, rocks, bushes, grass (ULIVisualAssets)
 #   Export/li_buildings.glb (make_buildings.py) -> /Game/Art/Buildings  barn, house, silo, depots, fuel pump (LIAttachArtMesh)
 #   Export/li_props.glb     (make_props.py)     -> /Game/Art/Props      crate, barrels, cone, pallet, hay bale (LIPhysicsProp)
+#   Export/Textures/*.png   (make_textures.py)  -> /Game/Art/Terrain    ground and water textures (ULIVisualAssets)
 #   UnrealEditor-Cmd.exe C:\dev\NewGame\LostIsland.uproject -run=pythonscript -script="C:\dev\NewGame\Tools\Blender\import_art.py" -unattended -nosplash
 # A pack whose .glb is missing is skipped. The editor must be closed. Check the log for "LIArt OK" or "LIArt ERROR".
 import os
@@ -56,3 +57,34 @@ for file_name, folder, names in PACKS:
     assets.save_directory(folder)
 
 unreal.log("LIArt %s" % ("OK" if ok else "ERROR (see above)"))
+
+# Ground and water textures (make_textures.py) -> /Game/Art/Terrain; *_N are normal maps, T_LI_Macro is linear data.
+tex_dir = os.path.join(HERE, "Export", "Textures")
+if os.path.isdir(tex_dir):
+    tasks = []
+    for file_name in sorted(os.listdir(tex_dir)):
+        if file_name.endswith(".png"):
+            task = unreal.AssetImportTask()
+            task.filename = os.path.join(tex_dir, file_name)
+            task.destination_path = "/Game/Art/Terrain"
+            task.automated = True
+            task.replace_existing = True
+            task.save = True
+            tasks.append(task)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+    for task in tasks:
+        name = os.path.splitext(os.path.basename(task.filename))[0]
+        texture = unreal.load_asset("/Game/Art/Terrain/" + name)
+        if not isinstance(texture, unreal.Texture2D):
+            ok = False
+            unreal.log_error("LIArt ERROR texture %s did not import" % name)
+            continue
+        if name.endswith("_N"):
+            texture.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+            texture.set_editor_property("srgb", False)
+        elif name == "T_LI_Macro":
+            texture.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_GRAYSCALE)
+            texture.set_editor_property("srgb", False)
+        assets.save_loaded_asset(texture)
+        unreal.log("LIArt texture %s" % name)
+    unreal.log("LIArt textures %s" % ("OK" if ok else "ERROR"))

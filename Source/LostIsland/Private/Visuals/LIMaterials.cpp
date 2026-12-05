@@ -530,7 +530,7 @@ namespace
 		{
 			if (!Colors[Index] || !Normals[Index])
 			{
-				return nullptr; // Starter Content (or the configured textures) not in the project
+				return nullptr; // ground textures (Content/Art/Terrain) not in the project
 			}
 		}
 
@@ -650,7 +650,7 @@ UMaterialInterface* LIGetTexturedTerrainMaterial()
 		bTried = true;
 		Cached = BuildTexturedTerrainMaterial();
 		UE_LOG(LogLostIsland, Log, TEXT("Textured terrain material %s."),
-			Cached.IsValid() ? TEXT("built") : TEXT("unavailable (add Starter Content for photo textures)"));
+			Cached.IsValid() ? TEXT("built") : TEXT("unavailable (import the ground textures: Tools/Blender/import_art.py)"));
 	}
 	return Cached.Get();
 #else

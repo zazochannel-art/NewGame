@@ -60,16 +60,22 @@ class Model:
             self.mats.append(mat)
         return self.mats.index(mat)
 
-    def _finish(self, verts, mat, jitter=0.0, top=None, top_z=0.7):
+    def _finish(self, verts, mat, jitter=0.0, top=None, top_z=0.7, alt=None, alt_chance=0.35):
         if jitter > 0.0:
             center = sum((v.co for v in verts), Vector()) / len(verts)
             for v in verts:
                 v.co = center + (v.co - center) * (1.0 + self.rng.uniform(-jitter, jitter))
         faces = {f for v in verts for f in v.link_faces}
         base, up = self.slot(mat), self.slot(top) if top else None
-        for f in faces:
+        other = self.slot(alt) if alt else None
+        for f in sorted(faces, key=lambda face: face.index):  # stable order: same result every run
             f.normal_update()
-            f.material_index = up if (up is not None and f.normal.z > top_z) else base
+            if up is not None and f.normal.z > top_z:
+                f.material_index = up
+            elif other is not None and self.rng.random() < alt_chance:
+                f.material_index = other  # a second shade on random facets
+            else:
+                f.material_index = base
         return faces
 
     def box(self, center, half, mat, rot=None):
@@ -78,16 +84,16 @@ class Model:
         res = bmesh.ops.create_cube(self.bm, size=1.0, matrix=matrix)
         return self._finish(res["verts"], mat)
 
-    def cone(self, matrix, segments, r1, r2, depth, mat, jitter=0.0, top=None, top_z=0.7):
+    def cone(self, matrix, segments, r1, r2, depth, mat, jitter=0.0, top=None, top_z=0.7, alt=None):
         # bmesh cones are centred on the origin; shift so they stand on it (0..depth along +Z).
         res = bmesh.ops.create_cone(self.bm, cap_ends=True, cap_tris=False, segments=segments,
                                     radius1=r1, radius2=max(r2, 0.0), depth=depth,
                                     matrix=matrix @ Matrix.Translation((0, 0, depth / 2)))
-        return self._finish(res["verts"], mat, jitter, top, top_z)
+        return self._finish(res["verts"], mat, jitter, top, top_z, alt)
 
-    def blob(self, matrix, mat, jitter=0.15, subdiv=1, top=None, top_z=0.7):
+    def blob(self, matrix, mat, jitter=0.15, subdiv=1, top=None, top_z=0.7, alt=None):
         res = bmesh.ops.create_icosphere(self.bm, subdivisions=subdiv, radius=1.0, matrix=matrix)
-        return self._finish(res["verts"], mat, jitter, top, top_z)
+        return self._finish(res["verts"], mat, jitter, top, top_z, alt)
 
     def prism(self, profile, x0, x1, mat):
         """A convex YZ profile (list of (y, z), any winding) extruded along X from x0 to x1 (gables, roof caps)."""

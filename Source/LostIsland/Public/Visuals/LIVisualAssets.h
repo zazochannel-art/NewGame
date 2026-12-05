@@ -15,7 +15,7 @@
  *
  * The defaults point at content that ships with every Unreal Engine install and is added to the project
  * from the editor in one click (Content Drawer -> Add -> Add Feature or Content Pack):
- *  - Starter Content : photo textures (grass, moss, rock, sandstone, water normals), SM_Rock, SM_Bush.
+ *  - Content/Art (Tools/Blender): own ground and water textures, trees, rocks, bushes, grass; Starter Content: wood/metal materials.
  *  - Third Person    : the animated UE5 mannequin (SKM_Quinn_Simple + ABP_Unarmed).
  * Trees aren't in either pack: add free photoreal trees (e.g. Megascans on Fab) and list them in TreeMeshes.
  *
