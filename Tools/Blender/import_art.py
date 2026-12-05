@@ -2,6 +2,7 @@
 #   Export/li_nature.glb    (make_nature.py)    -> /Game/Art/Nature     trees, rocks, bushes, grass (ULIVisualAssets)
 #   Export/li_buildings.glb (make_buildings.py) -> /Game/Art/Buildings  barn, house, silo, depots, fuel pump (LIAttachArtMesh)
 #   Export/li_props.glb     (make_props.py)     -> /Game/Art/Props      crate, barrels, cone, pallet, hay bale (LIPhysicsProp)
+#   Export/li_vehicles.glb (make_vehicles.py)  -> /Game/Art/Vehicles   tractor, pickup, off-roader, buggy, bulldozer (ALIVehicle::ArtModelName)
 #   Export/Textures/*.png   (make_textures.py)  -> /Game/Art/Terrain    ground and water textures (ULIVisualAssets)
 #   UnrealEditor-Cmd.exe C:\dev\NewGame\LostIsland.uproject -run=pythonscript -script="C:\dev\NewGame\Tools\Blender\import_art.py" -unattended -nosplash
 # A pack whose .glb is missing is skipped. The editor must be closed. Check the log for "LIArt OK" or "LIArt ERROR".
@@ -15,6 +16,8 @@ PACKS = [
     ("li_props.glb", "/Game/Art/Props", ["Crate", "Barrel_Blue", "Barrel_Red", "Barrel_Green", "Cone", "Pallet", "HayBale"]),
     ("li_buildings.glb", "/Game/Art/Buildings", ["Barn", "House", "Silo", "Depot_Gravel", "Depot_Lumber",
                                                  "Depot_Bricks", "FuelPump"]),
+    ("li_vehicles.glb", "/Game/Art/Vehicles", [v + p for v in ("Tractor", "Pickup", "Offroader", "Buggy", "Bulldozer")
+                                               for p in ("_Body", "_Wheel0", "_Wheel1", "_Wheel2", "_Wheel3")]),
 ]
 
 assets = unreal.EditorAssetLibrary

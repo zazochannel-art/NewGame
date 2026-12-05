@@ -14,6 +14,7 @@
 #include "TimerManager.h"
 #include "UnrealClient.h"
 #include "Vehicles/LIFuelPump.h"
+#include "Vehicles/LIVehicle.h"
 
 void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 {
@@ -44,7 +45,7 @@ void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 	}
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
-		if (It->IsA<ALIGrainSilo>() || It->IsA<ALIMaterialDepot>() || It->IsA<ALIFuelPump>())
+		if (It->IsA<ALIGrainSilo>() || It->IsA<ALIMaterialDepot>() || It->IsA<ALIFuelPump>() || It->IsA<ALIVehicle>())
 		{
 			Shots->Targets.Add(*It);
 		}
@@ -101,5 +102,24 @@ void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 		SetViewTarget(Camera);
 		Shots->bShotPending = true;
 	}), 1.5f, true, 1.f);
+#endif
+}
+
+#include "Vehicles/LIFarmVehicles.h"
+#include "Misc/FileHelper.h"
+
+void ALIPlayerController::LIDumpVehicles()
+{
+#if !UE_BUILD_SHIPPING
+	const TArray<UClass*> Classes = { ALITractor::StaticClass(), ALIPickupTruck::StaticClass(), ALIOffroader::StaticClass(),
+		ALIBuggy::StaticClass(), ALIBulldozer::StaticClass(), ALIDumpTruck::StaticClass(), ALIGrainTrailer::StaticClass() };
+	TArray<FString> Lines;
+	for (UClass* Class : Classes)
+	{
+		Lines.Add(TEXT("  ") + Class->GetDefaultObject<ALIVehicle>()->DevDescribeForArt());
+	}
+	const FString Path = FPaths::ProjectDir() / TEXT("Tools/Blender/vehicles.json");
+	FFileHelper::SaveStringToFile(TEXT("[\n") + FString::Join(Lines, TEXT(",\n")) + TEXT("\n]\n"), *Path);
+	UE_LOG(LogLostIsland, Log, TEXT("LIDumpVehicles: %d vehicles -> %s"), Lines.Num(), *Path);
 #endif
 }

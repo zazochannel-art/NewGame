@@ -154,11 +154,26 @@ class Model:
         return obj
 
 
-def render_preview(objects, path, upscale=None, view_yaw=0.0):
-    """Line the models up along X and render one workbench image (upscale: name prefix -> scale for tiny models)."""
+def render_preview(objects, path, upscale=None, view_yaw=0.0, grouped=False):
+    """Line the models up along X and render one workbench image (upscale: name prefix -> scale for tiny models).
+    grouped: objects sharing a name prefix before "_" (a body and its wheels) move together, keeping their layout."""
     scene = bpy.context.scene
     upscale = upscale or {}
+    originals = list(objects)
     x, top = 0.0, 0.0
+    if grouped:
+        groups = {}
+        for obj in objects:
+            groups.setdefault(obj.name.split("_")[0], []).append(obj)
+        for members in groups.values():
+            xs = [c[0] for o in members for c in (o.matrix_world @ v.co for v in o.data.vertices)]
+            for o in members:
+                o.rotation_euler = (0, 0, math.radians(view_yaw))
+                o.location.x = x - min(xs)
+                o.location.z = 1.0  # vehicles: chassis centre ~1 m above the ground
+                top = max(top, o.dimensions.z + 1.0)
+            x += max(xs) - min(xs) + 1.0
+        objects = []
     for obj in objects:
         scale = next((s for prefix, s in upscale.items() if obj.name.startswith(prefix)), 1.0)
         width = max(obj.dimensions.x, obj.dimensions.y) * scale
@@ -184,14 +199,14 @@ def render_preview(objects, path, upscale=None, view_yaw=0.0):
     scene.render.film_transparent = False
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
-    for obj in objects:  # back to the origin for export
+    for obj in originals:  # back to the origin for export
         obj.location = (0, 0, 0)
         obj.scale = (1, 1, 1)
         obj.rotation_euler = (0, 0, 0)
     bpy.data.objects.remove(cam)
 
 
-def run(tag, file_stem, build_all, upscale=None, view_yaw=0.0):
+def run(tag, file_stem, build_all, upscale=None, view_yaw=0.0, grouped=False):
     """Clears the scene, builds the models, optionally renders a preview (--preview) and exports Export/<stem>.glb."""
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     for obj in list(bpy.data.objects):
@@ -202,7 +217,7 @@ def run(tag, file_stem, build_all, upscale=None, view_yaw=0.0):
         print("%s %s tris=%d size=%.2fx%.2fx%.2f m" % (
             tag, obj.name, sum(len(p.vertices) - 2 for p in obj.data.polygons), *obj.dimensions))
     if "--preview" in args:
-        render_preview(objects, os.path.join(OUT, file_stem + "_preview.png"), upscale, view_yaw)
+        render_preview(objects, os.path.join(OUT, file_stem + "_preview.png"), upscale, view_yaw, grouped)
     glb = os.path.join(OUT, file_stem + ".glb")
     bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=False, export_apply=True)
     print("%s DONE %s" % (tag, glb))
