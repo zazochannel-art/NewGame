@@ -705,12 +705,30 @@ void ALIPlayerController::LIGameTest(int32 bQuitWhenDone, const FString& Mode)
 			return true;
 		}, [Shot](FString&) { Shot(TEXT("crate_photo")); return true; });
 
+		// ---- Ground traction: the firm yard holds tyres better than soft ploughed soil ----
+		Add(TEXT("Ground traction"), 0.f, NoCheck, [World](FString& Detail)
+		{
+			const ALIIslandGenerator* Terrain = First<ALIIslandGenerator>(World);
+			const TArray<FBox2D> Fields = Terrain ? Terrain->GetFieldRects() : TArray<FBox2D>();
+			if (!Terrain || Fields.Num() == 0)
+			{
+				Detail = TEXT("no valley terrain");
+				return false;
+			}
+			float YardGrip = 0.f, YardDrag = 0.f, FieldGrip = 0.f, FieldDrag = 0.f;
+			Terrain->GetGroundTraction(FVector2D::ZeroVector, 1.f, YardGrip, YardDrag);
+			Terrain->GetGroundTraction(Fields[0].GetCenter(), 1.f, FieldGrip, FieldDrag);
+			Detail = FString::Printf(TEXT("yard grip %.2f drag %.3f, field grip %.2f drag %.3f"), YardGrip, YardDrag, FieldGrip, FieldDrag);
+			return YardGrip >= 1.f && FieldGrip < YardGrip && FieldDrag > YardDrag && FieldGrip > 0.5f;
+		});
+
 		// ---- Sounds: every synthesised sound is in the project ----
 		Add(TEXT("Sounds"), 0.f, NoCheck, [](FString& Detail)
 		{
 			TArray<FString> Missing;
 			for (const TCHAR* Name : { TEXT("engine_loop"), TEXT("birds_loop"), TEXT("crickets_loop"), TEXT("wind_loop"), TEXT("wood_smash"),
-				TEXT("moo"), TEXT("baa0"), TEXT("baa1"), TEXT("cluck0"), TEXT("cluck1"), TEXT("cluck2") })
+				TEXT("moo"), TEXT("baa0"), TEXT("baa1"), TEXT("cluck0"), TEXT("cluck1"), TEXT("cluck2"),
+				TEXT("impact_metal"), TEXT("impact_plastic"), TEXT("impact_hay"), TEXT("impact_wood"), TEXT("crash_metal") })
 			{
 				if (!LIAudio::Get(Name)) { Missing.Add(Name); }
 			}
@@ -722,7 +740,7 @@ void ALIPlayerController::LIGameTest(int32 bQuitWhenDone, const FString& Mode)
 					if (!LIAudio::Get(Name)) { Missing.Add(Name); }
 				}
 			}
-			Detail = Missing.Num() ? TEXT("missing: ") + FString::Join(Missing, TEXT(", ")) : TEXT("20 sounds loaded");
+			Detail = Missing.Num() ? TEXT("missing: ") + FString::Join(Missing, TEXT(", ")) : TEXT("25 sounds loaded");
 			return Missing.Num() == 0;
 		});
 

@@ -87,12 +87,15 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Type)
 	int32 Variant = 0;
 
-	// Crates smash into planks when something hits them hard enough (a vehicle, a fall from a stack).
+	// Every prop knocks, clangs or thuds when it hits something; crates also smash into planks when hit hard enough.
 	UFUNCTION()
 	void OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 
 	UFUNCTION()
 	void OnRep_Broken() { ShowBroken(); }
+
+	/** Knock, clang or thud for a hit that changed the prop's speed by DeltaV (cm/s); local, rate-limited. */
+	void PlayImpactSound(float DeltaV, const FVector& Where);
 
 	/** Hides the crate and throws its planks (every machine, locally). */
 	void ShowBroken();
@@ -103,6 +106,9 @@ private:
 	/** Velocity of whatever smashed it, for the planks. */
 	UPROPERTY(Replicated)
 	FVector_NetQuantize BreakVelocity = FVector::ZeroVector;
+
+	/** Game time of the last impact sound, so a rolling or sliding prop does not machine-gun them. */
+	float LastImpactSoundTime = -1.f;
 
 public:
 	/** Relative speed (cm/s) above which a crate breaks. */

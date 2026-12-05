@@ -54,6 +54,9 @@ struct LOSTISLAND_API FLIVehicleWheel
 	FVector ContactPoint = FVector::ZeroVector;
 	FVector ContactNormal = FVector::UpVector;
 	float NormalForce = 0.f;
+	float SurfaceGrip = 1.f;       // ground under the tyre: grip multiplier (mud, sand < 1)
+	float SurfaceDrag = 0.f;       // ground under the tyre: extra rolling resistance, fraction of the load
+	double SurfaceCheckTime = 0.0; // the ground is sampled a few times a second, not every frame
 
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> Visual;
@@ -534,6 +537,13 @@ private:
 	};
 	TArray<FDustPuff> Puffs;
 	float DustAccumulator = 0.f;
+
+	/** Hard hits on the body: a crash sound for everyone near, a camera jolt for the driver. */
+	UFUNCTION()
+	void OnChassisHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+	float LastCrashTime = -10.f;
+	/** Camera jolt left from the last crash (cm of shake), decays in UpdateCamera. */
+	float CrashShake = 0.f;
 	TArray<FDustPuff> SmokePuffs;
 	float SmokeAccumulator = 0.f;
 	void UpdateExhaust(float DeltaSeconds);

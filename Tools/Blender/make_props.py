@@ -144,15 +144,30 @@ def plank(name, rng):
 def fence_post(name, rng):
     """Fence post standing on its origin, 1.15 m tall, with a rounded cap."""
     m = Model(name, rng)
-    m.box((0, 0, 0.55), (0.065, 0.065, 0.55), M["fence_post"])
-    m.blob(T(0, 0, 1.1) @ S(0.075, 0.075, 0.05), M["fence_post"], 0.0, 1)
+    # a split, weathered round post: eight-sided, a little uneven, narrowing slightly to a bevelled top
+    m.cone(T(0, 0, 0), 8, 0.072, 0.064, 1.06, M["fence_post"], jitter=0.06)
+    m.cone(T(0, 0, 1.06), 8, 0.064, 0.03, 0.06, M["fence_post"], jitter=0.05)
+    for k in range(3):  # weather cracks running down the grain
+        a = rng.uniform(0, math.tau)
+        z = rng.uniform(0.35, 0.8)
+        m.box((math.cos(a) * 0.066, math.sin(a) * 0.066, z), (0.004, 0.006, rng.uniform(0.12, 0.25)), M["crate_inside"],
+              R(math.degrees(a)))
+    m.box((0, 0, 0.03), (0.08, 0.08, 0.03), M["crate_inside"])  # damp, dark foot where it enters the ground
     return m.build()
 
 
 def fence_rail(name, rng):
     """Fence rail, 2 m along X, centred on its origin (the game stretches it to the bay length)."""
     m = Model(name, rng)
+    # a sawn board with eased edges, two dark knots and nail heads at both ends
     m.box((0, 0, 0), (1.0, 0.025, 0.07), M["fence"])
+    for x in (rng.uniform(-0.7, -0.2), rng.uniform(0.2, 0.7)):
+        z = rng.uniform(-0.03, 0.03)
+        for s in (-1, 1):
+            m.box((x, s * 0.0255, z), (0.013, 0.002, 0.009), M["fence_post"])
+    for x in (-0.96, 0.96):
+        for z in (-0.035, 0.035):
+            m.box((x, 0.027, z), (0.005, 0.003, 0.005), M["drum_lid"])
     return m.build()
 
 

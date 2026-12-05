@@ -339,6 +339,27 @@ float ALIIslandGenerator::GetRoadWeight(const FVector2D& LocalXY) const
 	return 1.f - FMath::SmoothStep(RoadHalfWidth, RoadHalfWidth + 260.f, Distance);
 }
 
+void ALIIslandGenerator::GetGroundTraction(const FVector2D& LocalXY, float NormalZ, float& OutGrip, float& OutDrag) const
+{
+	const FLinearColor W = GetTerrainBlendWeights(LocalXY, GetHeightAt(LocalXY), NormalZ);
+	const FVector2D Overlay = GetTerrainOverlayWeights(LocalXY, W); // x gravel, y mud
+	const float Sum = FMath::Max(W.R + W.G + W.B + W.A, 0.01f);
+	// Grass and bare rock hold well, the forest floor a little less, loose sand much less (and it drags).
+	float Grip = (W.R * 1.f + W.G * 1.f + W.B * 0.74f + W.A * 0.92f) / Sum;
+	float Drag = (W.B * 0.1f + W.A * 0.015f) / Sum;
+	// Packed roads and the yard are firm: their ruts are only a little slippery.
+	const float Firm = FMath::Clamp(GetRoadWeight(LocalXY) + GetYardWeight(LocalXY), 0.f, 1.f);
+	const float Mud = Overlay.Y * (1.f - Firm * 0.6f);
+	Grip *= FMath::Lerp(1.f, 0.7f, Mud) * FMath::Lerp(1.f, 0.95f, Overlay.X);
+	Drag += Mud * 0.08f;
+	// Ploughed field soil: soft and a little loose.
+	const float Field = GetFieldWeight(LocalXY);
+	Grip *= FMath::Lerp(1.f, 0.9f, Field);
+	Drag += Field * 0.04f;
+	OutGrip = FMath::Lerp(Grip, FMath::Max(Grip, 1.05f), Firm);
+	OutDrag = Drag * (1.f - Firm * 0.8f);
+}
+
 float ALIIslandGenerator::GetYardWeight(const FVector2D& LocalXY) const
 {
 	if (!bValley)

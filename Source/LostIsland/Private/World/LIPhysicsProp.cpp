@@ -143,12 +143,10 @@ void ALIPhysicsProp::BeginPlay()
 	{
 		// Clients follow the replicated movement (the engine turns their simulation on to match).
 		Body->SetSimulatePhysics(true);
-		if (Type == ELIPropType::Crate)
-		{
-			Body->SetNotifyRigidBodyCollision(true);
-			Body->OnComponentHit.AddDynamic(this, &ALIPhysicsProp::OnBodyHit);
-		}
 	}
+	// Hits on every machine: the impact sounds are local; only the server decides that a crate breaks.
+	Body->SetNotifyRigidBodyCollision(true);
+	Body->OnComponentHit.AddDynamic(this, &ALIPhysicsProp::OnBodyHit);
 }
 
 void ALIPhysicsProp::ApplyType()
@@ -327,8 +325,13 @@ void ALIPhysicsProp::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherA
 	{
 		return;
 	}
-	// How hard the knock was: the change of speed it gave the crate, or a vehicle ramming it.
+	// How hard the knock was: the change of speed it gave the prop, or a vehicle ramming it.
 	const float DeltaV = NormalImpulse.Size() / FMath::Max(Body->GetMass(), 1.f);
+	PlayImpactSound(DeltaV, Hit.ImpactPoint);
+	if (!HasAuthority() || Type != ELIPropType::Crate)
+	{
+		return;
+	}
 	const ALIVehicle* Vehicle = Cast<ALIVehicle>(OtherActor);
 	if (DeltaV < CrateBreakSpeed && !(Vehicle && Vehicle->GetSpeedKmh() > 18.f))
 	{
@@ -338,6 +341,24 @@ void ALIPhysicsProp::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherA
 	BreakVelocity = OtherComp && OtherComp->IsSimulatingPhysics() ? OtherComp->GetPhysicsLinearVelocity() : Body->GetPhysicsLinearVelocity();
 	ShowBroken();
 	SetLifeSpan(2.f); // gone for everyone; the planks are local and fade on their own
+}
+
+void ALIPhysicsProp::PlayImpactSound(float DeltaV, const FVector& Where)
+{
+	// Only knocks you would hear: a real bump, not resting contact or a slow roll; at most a few per second.
+	constexpr float MinSpeed = 110.f; // cm/s change of speed
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (DeltaV < MinSpeed || Now - LastImpactSoundTime < 0.12f)
+	{
+		return;
+	}
+	LastImpactSoundTime = Now;
+	const float Strength = FMath::Clamp((DeltaV - MinSpeed) / 650.f, 0.f, 1.f);
+	const TCHAR* Sound = Type == ELIPropType::Barrel ? TEXT("impact_metal") : Type == ELIPropType::Cone ? TEXT("impact_plastic")
+		: Type == ELIPropType::HayBale ? TEXT("impact_hay") : TEXT("impact_wood");
+	// Soft knocks are quieter and a touch higher; hard ones full and deep.
+	LIAudio::PlayAt(this, Sound, Where.IsNearlyZero() ? GetActorLocation() : Where, FMath::Lerp(0.18f, 1.f, Strength),
+		FMath::Lerp(1.12f, 0.92f, Strength) * FMath::FRandRange(0.94f, 1.06f), 2800.f);
 }
 
 void ALIPhysicsProp::ShowBroken()

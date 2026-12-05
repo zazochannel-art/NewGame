@@ -35,6 +35,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Components/StaticMeshComponent.h"
 #include "Visuals/LIVisualAssets.h"
+#include "World/LIIslandGenerator.h"
 
 #define LOCTEXT_NAMESPACE "LIVehicle"
 
@@ -168,6 +169,8 @@ void ALIVehicle::BeginPlay()
 	Chassis->SetMassOverrideInKg(NAME_None, Mass, true);
 	Chassis->SetCenterOfMass(CenterOfMassOffset);
 	EngineAudio = LIAudio::MakeLoop(this, Chassis, TEXT("engine_loop"), 4500.f);
+	Chassis->SetNotifyRigidBodyCollision(true);
+	Chassis->OnComponentHit.AddDynamic(this, &ALIVehicle::OnChassisHit);
 	if (HasAuthority())
 	{
 		Chassis->SetSimulatePhysics(true);
@@ -861,9 +864,26 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 		const float LateralSpeed = FVector::DotProduct(PointVelocity, WheelRight);
 		const float LongSpeed = FVector::DotProduct(PointVelocity, WheelForward);
 
+		// The ground under the tyre: mud and sand slip and drag, roads hold (sampled a few times a second).
+		if (const ALIIslandGenerator* Terrain = Cast<ALIIslandGenerator>(Hit.GetActor()))
+		{
+			const double Now = World->GetTimeSeconds();
+			if (Now >= Wheel.SurfaceCheckTime)
+			{
+				const FVector Local = Terrain->GetActorTransform().InverseTransformPosition(Hit.ImpactPoint);
+				Terrain->GetGroundTraction(FVector2D(Local.X, Local.Y), static_cast<float>(Hit.ImpactNormal.Z), Wheel.SurfaceGrip, Wheel.SurfaceDrag);
+				Wheel.SurfaceCheckTime = Now + 0.12 + FMath::FRand() * 0.06;
+			}
+		}
+		else
+		{
+			Wheel.SurfaceGrip = 1.f; // props, floors, the raft: firm
+			Wheel.SurfaceDrag = 0.f;
+		}
+
 		const bool bRear = !Wheel.bSteers;
 		const float Grip = TyreGrip * ((bRear && bHandbrake) ? HandbrakeRearGrip : 1.f);
-		const float MaxFriction = Grip * Wheel.GripScale * WetGrip * SpringForce;
+		const float MaxFriction = Grip * Wheel.GripScale * WetGrip * Wheel.SurfaceGrip * SpringForce;
 
 		// Sideways: cancel most of the slide this step, as far as the grip allows.
 		const float LateralForce = -LateralSpeed * WheelMass / Dt * 0.6f;
@@ -884,6 +904,7 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 		{
 			Resist = Mass * CoastDeceleration * 100.f / NumWheels;
 		}
+		Resist += Wheel.SurfaceDrag * SpringForce; // soft ground drags on the tyre, driving or not
 		LongForce -= FMath::Sign(LongSpeed) * FMath::Min(Resist, StopForce);
 
 		// Friction circle: the tyre cannot give more than its grip in any direction.
@@ -1283,6 +1304,26 @@ void ALIVehicle::UseModelParts(const FString& Name, int32 NumWheels)
 	}
 }
 
+void ALIVehicle::OnChassisHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	// The change of speed the hit gave the whole vehicle: a light prop barely registers, a tree or a wall at speed does.
+	const float DeltaV = NormalImpulse.Size() / FMath::Max(Chassis->GetMass(), 1.f);
+	constexpr float CrashSpeed = 180.f; // cm/s
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (DeltaV < CrashSpeed || Now - LastCrashTime < 0.5f)
+	{
+		return;
+	}
+	LastCrashTime = Now;
+	const float Strength = FMath::Clamp((DeltaV - CrashSpeed) / 900.f, 0.f, 1.f);
+	LIAudio::PlayAt(this, TEXT("crash_metal"), Hit.ImpactPoint.IsNearlyZero() ? GetActorLocation() : FVector(Hit.ImpactPoint),
+		FMath::Lerp(0.3f, 1.f, Strength), FMath::Lerp(1.1f, 0.9f, Strength) * FMath::FRandRange(0.95f, 1.05f), 6000.f);
+	if (IsLocallyControlled())
+	{
+		CrashShake = FMath::Max(CrashShake, FMath::Lerp(4.f, 18.f, Strength));
+	}
+}
+
 void ALIVehicle::UpdateCamera(float DeltaSeconds)
 {
 	UWorld* World = GetWorld();
@@ -1297,6 +1338,19 @@ void ALIVehicle::UpdateCamera(float DeltaSeconds)
 	const FRotator Target(-12.f + LookPitchOffset, Heading + LookYawOffset, 0.f);
 	CameraBoom->SetWorldRotation(FMath::RInterpTo(CameraBoom->GetComponentRotation(), Target, DeltaSeconds, 4.f));
 	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, CameraDistance * CameraZoom, DeltaSeconds, 6.f);
+
+	// A crash jolts the view and settles within half a second.
+	if (CrashShake > 0.1f)
+	{
+		const float T = World->GetTimeSeconds();
+		CameraBoom->SocketOffset = FVector(0.f, FMath::Sin(T * 61.f) * CrashShake, FMath::Sin(T * 47.f + 1.3f) * CrashShake * 0.7f);
+		CrashShake = FMath::FInterpTo(CrashShake, 0.f, DeltaSeconds, 6.f);
+	}
+	else if (!CameraBoom->SocketOffset.IsZero())
+	{
+		CameraBoom->SocketOffset = FVector::ZeroVector;
+		CrashShake = 0.f;
+	}
 
 	// A wider view at speed sells the motion.
 	const float SpeedAlpha = FMath::Clamp(FMath::Abs(GetSpeedKmh()) / 90.f, 0.f, 1.f);

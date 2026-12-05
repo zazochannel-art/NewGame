@@ -215,6 +215,67 @@ def wood_smash():
     save("wood_smash", out)
 
 
+def _hit_click(n, lo, hi, decay):
+    return filt(rng.standard_normal(n), band(lo, hi)) * env(n, 0.0003, decay)
+
+
+def impact_metal():
+    """A steel drum knocked or dropped: a dull bong with inharmonic ringing partials and a short rattle."""
+    seconds = 1.1
+    n = int(seconds * SR)
+    out = np.zeros(n)
+    for freq, decay, level in ((142, 0.45, 1.0), (331, 0.3, 0.6), (587, 0.22, 0.45), (911, 0.14, 0.3), (1460, 0.08, 0.2)):
+        out += resonance(freq * rng.uniform(0.98, 1.02), decay, seconds, rng.uniform(0, 6.28)) * level
+    out *= env(n, 0.0008, 0.35)
+    out += _hit_click(n, 900, 6000, 0.006) * 0.7
+    for _ in range(4):  # the lid and bung rattling
+        add_at(out, resonance(rng.uniform(1800, 2600), 0.01, 0.05) * 0.15, rng.uniform(0.03, 0.15) * SR)
+    save("impact_metal", out, 0.8)
+
+
+def impact_plastic():
+    """A hollow plastic traffic cone hitting the ground: a short, light, rubbery tok."""
+    n = int(0.3 * SR)
+    out = (resonance(380, 0.035, 0.3) + resonance(920, 0.015, 0.3) * 0.5) * env(n, 0.0005, 0.05)
+    out += _hit_click(n, 1500, 7000, 0.003) * 0.5
+    save("impact_plastic", out, 0.7)
+
+
+def impact_hay():
+    """A heavy hay bale landing: a deep soft thump and a rustle of straw."""
+    n = int(0.6 * SR)
+    thump = resonance(55, 0.07, 0.6) * env(n, 0.003, 0.09)
+    rustle = filt(rng.standard_normal(n), band(1500, 8000)) * env(n, 0.01, 0.12) * 0.35
+    save("impact_hay", thump + rustle, 0.8)
+
+
+def impact_wood():
+    """A crate or pallet knocking the ground: a hollow box knock."""
+    n = int(0.4 * SR)
+    knock = (resonance(118, 0.06, 0.4) * 0.9 + resonance(290, 0.04, 0.4) * 0.6 + resonance(640, 0.02, 0.4) * 0.3)
+    out = knock * env(n, 0.0006, 0.08) + _hit_click(n, 1200, 6000, 0.004) * 0.5
+    save("impact_wood", out, 0.8)
+
+
+def crash_metal():
+    """A vehicle slamming into something: a heavy bang, crumpling sheet metal and bits clattering down."""
+    seconds = 1.4
+    n = int(seconds * SR)
+    out = resonance(48, 0.12, seconds) * env(n, 0.002, 0.15) * 1.2  # the body thump
+    out += filt(rng.standard_normal(n), band(200, 5000)) * env(n, 0.001, 0.09) * 0.9  # the bang
+    crumple = np.zeros(n)
+    for _ in range(40):  # sheet metal buckling: a burst of short metallic crackles
+        d = int(0.04 * SR)
+        add_at(crumple, resonance(rng.uniform(700, 2400), 0.008, 0.04) * env(d, 0.0003, 0.01) * rng.uniform(0.3, 1.0),
+               abs(rng.normal(0.05, 0.05)) * SR)
+    out += crumple * 0.6
+    for freq, decay in ((210, 0.35), (523, 0.2), (1210, 0.12)):  # panels ringing
+        out += resonance(freq, decay, seconds) * env(n, 0.002, 0.4) * 0.25
+    for _ in range(6):  # pieces landing
+        add_at(out, resonance(rng.uniform(900, 2200), 0.02, 0.1) * 0.2, rng.uniform(0.25, 1.0) * SR)
+    save("crash_metal", filt(out, band(30, 9000, 0.3)), 0.85)
+
+
 def voice(f0_curve, seconds, formants, vibrato=(5.0, 0.01), tremolo=None, breath=0.05, saw_harmonics=30):
     """A cartoon animal call: a buzzy source at a gliding pitch through vowel-like resonances."""
     t = t_axis(seconds)
@@ -270,6 +331,12 @@ def main():
         baa(seed)
     for seed in range(3):
         cluck(seed)
+    # added later: built last, so the sounds above keep their exact random draws
+    impact_metal()
+    impact_plastic()
+    impact_hay()
+    impact_wood()
+    crash_metal()
     print("LISound DONE %s" % OUT)
 
 

@@ -124,6 +124,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Island")
 	bool IsValley() const { return bValley; }
 
+	/**
+	 * How the ground holds a tyre at a point: Grip multiplies tyre grip (1 = firm grass, roads a little more, sand and
+	 * mud much less) and Drag is extra rolling resistance as a fraction of the load (soft sand, mud, ploughed fields).
+	 */
+	void GetGroundTraction(const FVector2D& LocalXY, float NormalZ, float& OutGrip, float& OutDrag) const;
+
 	/** Valley only: 0..1, how much a point is on the road (1 = on it, fading out at the verges). */
 	float GetRoadWeight(const FVector2D& LocalXY) const;
 
