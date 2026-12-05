@@ -1663,6 +1663,7 @@ bool ALIIslandGenerator::BuildSmoothTerrain(const TArray<float>& Heights)
 	TArray<FVector> Normals;
 	TArray<FVector2D> UVs;
 	TArray<FLinearColor> Colors;
+	TArray<FVector2D> Overlay; // UV1: gravel and mud weights (textured material only)
 	TArray<int32> Triangles;
 	Vertices.Reserve(Stride * Stride);
 	Normals.Reserve(Stride * Stride);
@@ -1691,7 +1692,9 @@ bool ALIIslandGenerator::BuildSmoothTerrain(const TArray<float>& Heights)
 
 			if (TexturedMaterial)
 			{
-				Colors.Add(GetTerrainBlendWeights(XY, Height, Normal.Z));
+				const FLinearColor Weights = GetTerrainBlendWeights(XY, Height, Normal.Z);
+				Colors.Add(Weights);
+				Overlay.Add(GetTerrainOverlayWeights(XY, Weights));
 			}
 			else if (Height < 0.f)
 			{
@@ -1743,11 +1746,43 @@ bool ALIIslandGenerator::BuildSmoothTerrain(const TArray<float>& Heights)
 
 	TerrainMesh->ClearAllMeshSections();
 	const TArray<FProcMeshTangent> NoTangents;
-	TerrainMesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, NoTangents,
-		/*bCreateCollision*/ true, /*bSRGBConversion*/ false);
+	if (Overlay.Num() == UVs.Num())
+	{
+		const TArray<FVector2D> NoUVs;
+		TerrainMesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Overlay, NoUVs, NoUVs, Colors, NoTangents,
+			/*bCreateCollision*/ true, /*bSRGBConversion*/ false);
+	}
+	else
+	{
+		TerrainMesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, NoTangents,
+			/*bCreateCollision*/ true, /*bSRGBConversion*/ false);
+	}
 	TerrainMesh->SetMaterial(0, Material);
 	UE_LOG(LogLostIsland, Verbose, TEXT("Smooth terrain: %d vertices, %d triangles."), Vertices.Num(), Triangles.Num() / 3);
 	return true;
+}
+
+FVector2D ALIIslandGenerator::GetTerrainOverlayWeights(const FVector2D& LocalXY, const FLinearColor& BaseWeights) const
+{
+	auto Noise = [this, &LocalXY](float Scale, float Seed)
+	{
+		return FMath::PerlinNoise2D(LocalXY / Scale + DetailOffset * Seed); // about -0.5..0.5
+	};
+	// Scree: loose stones where bare rock meets the ground below it (the rock/ground transition band).
+	float Gravel = FMath::Clamp(BaseWeights.G * (1.f - BaseWeights.G) * 4.f, 0.f, 1.f) * FMath::Clamp(0.55f + Noise(600.f, 0.71f) * 1.2f, 0.f, 1.f);
+	// Wet hollows on the forest floor.
+	float Mud = BaseWeights.A * FMath::Clamp(Noise(520.f, 1.37f) * 1.8f - 0.3f, 0.f, 0.75f);
+	if (bValley)
+	{
+		const float Road = GetRoadWeight(LocalXY);
+		const float Yard = GetYardWeight(LocalXY);
+		// The yard: packed gravel with worn, dusty patches; the tracks: gravel in streaks and muddy ruts.
+		Gravel = FMath::Max(Gravel, Yard * FMath::Clamp(0.7f + Noise(700.f, 2.13f) * 1.3f, 0.f, 1.f));
+		Gravel = FMath::Max(Gravel, Road * FMath::Clamp(0.25f + Noise(450.f, 0.37f) * 1.4f, 0.f, 0.9f));
+		Mud = FMath::Max(Mud, Road * FMath::Clamp(0.15f + Noise(380.f, 3.03f) * 1.6f, 0.f, 0.85f));
+		Mud = FMath::Max(Mud, Yard * FMath::Clamp(Noise(330.f, 1.11f) * 1.4f - 0.25f, 0.f, 0.4f));
+	}
+	return FVector2D(Gravel, Mud);
 }
 
 FLinearColor ALIIslandGenerator::GetTerrainBlendWeights(const FVector2D& LocalXY, float Height, float NormalZ) const

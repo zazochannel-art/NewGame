@@ -1,5 +1,5 @@
 # Paints LOST ISLAND's own tileable ground textures in Blender (numpy, fixed seed) and saves them as PNG:
-# grass, forest floor, rock and sand (colour + normal map each), a large-scale variation map and a water normal map.
+# grass, forest floor, rock, sand, gravel and mud (colour + normal map each), a large-scale variation map and a water normal map.
 # They feed the textured terrain material (LIMaterials.cpp) and the sea; every texture wraps seamlessly.
 #   D:\Instal\blender.exe --background --factory-startup --python Tools\Blender\make_textures.py
 # Output: Tools/Blender/Export/Textures/T_LI_*.png; import with Tools/Blender/import_art.py.
@@ -150,7 +150,65 @@ def grain():
     save("T_LI_Grain_N", normal_map(rings * 0.6 + fibres, 2.5), color=False)
 
 
+def cells(count):
+    """Wrapping cellular noise: distance to the nearest of count x count jittered points (0 at a point), and the
+    random value of that nearest point (one per stone)."""
+    pts = rng.random((count, count, 2))
+    ids = rng.random((count, count))
+    coord = (np.arange(SIZE) + 0.5) * count / SIZE
+    gx, gy = np.meshgrid(coord, coord)
+    best = np.full((SIZE, SIZE), 9.0)
+    pick = np.zeros((SIZE, SIZE))
+    cx, cy = np.floor(gx).astype(int), np.floor(gy).astype(int)
+    for oy in (-1, 0, 1):
+        for ox in (-1, 0, 1):
+            nx, ny = cx + ox, cy + oy
+            wx, wy = nx % count, ny % count
+            px = nx + pts[wy, wx, 0]
+            py = ny + pts[wy, wx, 1]
+            d = np.hypot(gx - px, gy - py)
+            closer = d < best
+            best = np.where(closer, d, best)
+            pick = np.where(closer, ids[wy, wx], pick)
+    return best, pick
+
+
+def gravel():
+    """Packed yard gravel: rounded stones of mixed greys and browns bedded in dust."""
+    dist, tone = cells(70)
+    small, small_tone = cells(150)
+    stones = stretch(0.62 - dist, 0.0, 0.25)          # dome of each stone
+    pebbles = stretch(0.55 - small, 0.0, 0.2)
+    dust = fbm(10, 4)
+    base = mix((0.47, 0.42, 0.35), (0.58, 0.53, 0.45), dust)                     # dusty bed
+    stone_col = mix((0.43, 0.42, 0.40), (0.70, 0.67, 0.61), tone)                 # each stone its own grey
+    stone_col = mix(stone_col, (0.55, 0.45, 0.34), stretch(tone, 0.75, 0.95))    # some brown ones
+    base = mix(base, stone_col, stretch(stones, 0.05, 0.35))
+    peb_col = mix((0.40, 0.38, 0.35), (0.64, 0.60, 0.54), small_tone)
+    base = mix(base, peb_col, stretch(pebbles, 0.05, 0.4) * (1 - stretch(stones, 0.0, 0.2)))
+    base *= (0.82 + 0.18 * stretch(stones + pebbles * 0.5, 0.0, 1.0))[..., None]  # shade between stones
+    save("T_LI_Gravel_D", base)
+    save("T_LI_Gravel_N", normal_map(stones * 1.4 + pebbles * 0.7 + dust * 0.2, 3.5), color=False)
+
+
+def mud():
+    """Wet, churned earth: dark soil, smoother wet hollows, drier lighter crusts and small stones."""
+    soil = fbm(10, 5)
+    churn = ridged(18, 3)
+    wet = stretch(fbm(5, 4), 0.45, 0.65)
+    crust = stretch(fbm(14, 3), 0.62, 0.75)
+    dist, tone = cells(40)
+    stones = stretch(0.12 + 0.2 * tone - dist, 0.0, 0.1) * stretch(tone, 0.78, 0.84)  # a few scattered stones
+    base = mix((0.26, 0.20, 0.14), (0.38, 0.30, 0.21), soil * 0.7 + churn * 0.3)
+    base = mix(base, (0.17, 0.13, 0.10), wet * 0.8)               # wet hollows read dark
+    base = mix(base, (0.46, 0.39, 0.30), crust * (1 - wet) * 0.6)  # dried crust on the ridges
+    base = mix(base, (0.42, 0.40, 0.37), stones * 0.6)
+    save("T_LI_Mud_D", base)
+    # wet hollows are smooth: less relief there
+    save("T_LI_Mud_N", normal_map((soil * 0.6 + churn * 0.8) * (1 - wet * 0.7) + stones * 0.8, 3.0), color=False)
+
+
 os.makedirs(OUT, exist_ok=True)
-for paint in (grass, forest_floor, rock, sand, macro, water, detail, grain):
+for paint in (grass, forest_floor, rock, sand, macro, water, detail, grain, gravel, mud):
     paint()
 print("LITextures DONE")

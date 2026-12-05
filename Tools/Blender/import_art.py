@@ -109,12 +109,27 @@ C *= lerp(float3(1.0, 1.0, 1.0), V.rgb, U);  /* painted patches (vertex colour),
 float big = Texture2DSample(M, MSampler, (P.xy + P.zz * 0.7) / 350.0).r;
 float fine = Texture2DSample(M, MSampler, (P.yz + P.xx * 0.7) / 30.0).r;
 float v = (big - 0.5) * 0.8 + (fine - 0.5) * 0.45;
-return C * saturate(1.0 + v * Var * 1.6);
+C *= saturate(1.0 + v * Var * 1.6);
+/* wear: grime and splashed dirt rising from the ground, and light streaks of scuffs and scratches */
+float g = Texture2DSample(M, MSampler, P.xy / 90.0 + P.zz / 140.0).r;
+float grime = Wear * (1.0 - saturate(P.z / 70.0)) * (0.5 + 0.9 * g);
+C = lerp(C, C * float3(0.52, 0.47, 0.40), saturate(grime));
+float s = Texture2DSample(M, MSampler, float2(P.x + P.y, P.z * 9.0) / 45.0).r;
+C *= 1.0 + Wear * saturate((s - 0.74) * 7.0) * 0.35;
+return C;
 """
 SURFACE_ROUGH_CODE = """
 float fine = Texture2DSample(M, MSampler, (P.xz + P.yy * 0.7) / 25.0).r;
-return saturate(R + (fine - 0.5) * Var * 0.5);
+float grime = Wear * (1.0 - saturate(P.z / 70.0));
+return saturate(R + (fine - 0.5) * Var * 0.5 + grime * 0.25);
 """
+# material name prefix -> Wear 0..1 (grime from the ground up, scuffs); everything else stays clean (animals, people)
+WEAR = [("M_LI_Glass", 0.0), ("M_LI_Display", 0.0), ("M_LI_Roof", 0.25), ("M_LI_SiloRoof", 0.3),
+        ("M_LI_Metal", 0.7), ("M_LI_Drum", 0.75), ("M_LI_Pump", 0.6), ("M_LI_Barrel", 0.75), ("M_LI_Cone", 0.5),
+        ("M_LI_Brick", 0.5), ("M_LI_Concrete", 0.6), ("M_LI_Plaster", 0.55), ("M_LI_Stone", 0.45),
+        ("M_LI_Hay", 0.3), ("M_LI_Bale", 0.3)] + [
+    (p, 0.6) for p in ("M_LI_Wood", "M_LI_Board", "M_LI_Crate", "M_LI_Pallet", "M_LI_Fence", "M_LI_Post",
+                       "M_LI_Shutter", "M_LI_Trim", "M_LI_Barn", "M_LI_Plank", "M_LI_Stripe", "M_LI_Dark")]
 # material name prefix -> (Bump, Scale cm per texture tile, Grain 0..1, Var colour variation); first match wins
 SURFACE = [
     ("M_LI_Wool", 1.6, 9.0, 0.0, 0.3), ("M_LI_Hair", 0.8, 5.0, 1.0, 0.25),
@@ -194,6 +209,7 @@ def build_toon_material():
         grain = param(unreal.MaterialExpressionScalarParameter, "Grain", 0.0, 1300)
         var = param(unreal.MaterialExpressionScalarParameter, "Variation", 0.2, 1400)
         use_vc = param(unreal.MaterialExpressionScalarParameter, "UseVertexColor", 0.0, 1500)
+        wear = param(unreal.MaterialExpressionScalarParameter, "Wear", 0.0, 1550)
         vcolor = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -1200, -200)
         local = mel.create_material_expression(mat, unreal.MaterialExpressionLocalPosition, -1200, 1100)
         vnormal = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, -1400, 1250)
@@ -231,9 +247,9 @@ def build_toon_material():
         to_world.set_editor_property("transform_type", unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
         mel.connect_material_expressions(surface_normal, "", to_world, "")
         surface_color = custom_node(SURFACE_COLOR_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT3, "LI colour variation",
-                                    [("P", local), ("C", color), ("M", m_obj), ("Var", var), ("V", vcolor), ("U", use_vc)], 0)
+                                    [("P", local), ("C", color), ("M", m_obj), ("Var", var), ("V", vcolor), ("U", use_vc), ("Wear", wear)], 0)
         surface_rough = custom_node(SURFACE_ROUGH_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT1, "LI roughness variation",
-                                    [("P", local), ("R", rough), ("M", m_obj), ("Var", var)], 200)
+                                    [("P", local), ("R", rough), ("M", m_obj), ("Var", var), ("Wear", wear)], 200)
         mat.set_editor_property("tangent_space_normal", False)
         mel.connect_material_property(surface_color, "", unreal.MaterialProperty.MP_BASE_COLOR)
         mel.connect_material_property(surface_rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
@@ -272,6 +288,7 @@ def apply_toon_material(toon, folders):
             for key, value in (("Bump", bump), ("BumpScale", scale), ("Grain", grain), ("Variation", var)):
                 mel.set_material_instance_scalar_parameter_value(mic, key, value)
             mel.set_material_instance_scalar_parameter_value(mic, "UseVertexColor", 1.0 if name in VERTEX_COLOR else 0.0)
+            mel.set_material_instance_scalar_parameter_value(mic, "Wear", next((w for p, w in WEAR if name.startswith(p)), 0.0))
             finish = next((f[1:] for f in FINISH if name.startswith(f[0])), None)
             if finish:
                 mel.set_material_instance_scalar_parameter_value(mic, "RoughnessFactor", finish[0])

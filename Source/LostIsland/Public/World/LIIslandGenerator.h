@@ -525,6 +525,8 @@ private:
 
 	/** Textured terrain: per-vertex blend weights (R grass, G rock, B sand, A forest floor), summing to 1. */
 	FLinearColor GetTerrainBlendWeights(const FVector2D& LocalXY, float Height, float NormalZ) const;
+	/** Textured terrain UV1: x = gravel (yard, track ruts, scree below rock), y = mud (wheel ruts, wet forest hollows). */
+	FVector2D GetTerrainOverlayWeights(const FVector2D& LocalXY, const FLinearColor& BaseWeights) const;
 
 	/** Exact height of the triangulated terrain surface (matches the mesh, unlike the smooth GetHeightAt). */
 	float GetMeshHeightAt(const TArray<float>& Heights, const FVector2D& LocalXY) const;

@@ -62,6 +62,11 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Terrain") FSoftObjectPath RockNormalTexture;
 	UPROPERTY(config, EditAnywhere, Category = "Terrain") FSoftObjectPath SandColorTexture;
 	UPROPERTY(config, EditAnywhere, Category = "Terrain") FSoftObjectPath SandNormalTexture;
+	/** Packed yard gravel and wet, churned mud: laid over the four base grounds by the terrain's UV1 weights. */
+	UPROPERTY(config, EditAnywhere, Category = "Terrain") FSoftObjectPath GravelColorTexture;
+	UPROPERTY(config, EditAnywhere, Category = "Terrain") FSoftObjectPath GravelNormalTexture;
+	UPROPERTY(config, EditAnywhere, Category = "Terrain") FSoftObjectPath MudColorTexture;
+	UPROPERTY(config, EditAnywhere, Category = "Terrain") FSoftObjectPath MudNormalTexture;
 
 	/** Large-scale brightness variation that breaks up texture tiling (optional). */
 	UPROPERTY(config, EditAnywhere, Category = "Terrain") FSoftObjectPath MacroVariationTexture;
