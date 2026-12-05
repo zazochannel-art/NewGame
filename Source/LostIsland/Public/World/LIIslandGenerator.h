@@ -438,6 +438,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|Look", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float LookAmbientOcclusion = 0.35f;
 
+	/** Dark cartoon outlines around silhouettes and hard edges (post-process). */
+	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|Look")
+	bool bCartoonOutline = true;
+
 	/** Use the built-in sun/sky/fog only if the level has no directional light of its own. */
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering")
 	bool bCreateEnvironmentIfMissing = true;

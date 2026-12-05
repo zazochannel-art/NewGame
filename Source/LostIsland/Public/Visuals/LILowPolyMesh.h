@@ -33,6 +33,9 @@ LOSTISLAND_API UMaterialInterface* LIGetWaterMaterial();
  */
 LOSTISLAND_API UMaterialInterface* LIGetTexturedTerrainMaterial();
 
+/** Cartoon ink lines: a post-process material that darkens depth and normal edges (editor builds; null otherwise). */
+LOSTISLAND_API UMaterialInterface* LIGetOutlineMaterial();
+
 /**
  * True when the realistic style is on (console variable li.RealisticStyle, default 1) and the vertex-colour
  * material exists: smooth shading, vertex colours, translucent water, volumetric clouds.

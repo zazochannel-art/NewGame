@@ -822,8 +822,12 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 	{
 		const FVector Mount = Transform.TransformPosition(Wheel.MountPoint);
 		const float RayLength = SuspensionLength + Wheel.Radius;
+		// A sphere sweep instead of a thin ray: the tyre rolls over kerbs, rocks and ruts instead of snagging on
+		// their edges, and the ground normal under it changes smoothly.
+		const float ProbeRadius = FMath::Clamp(FMath::Min(Wheel.Width * 0.5f, Wheel.Radius * 0.6f), 2.f, Wheel.Radius);
 		FHitResult Hit;
-		Wheel.bGrounded = World->LineTraceSingleByObjectType(Hit, Mount, Mount - Up * RayLength, GroundObjects, Params);
+		Wheel.bGrounded = World->SweepSingleByObjectType(Hit, Mount, Mount - Up * (RayLength - ProbeRadius), FQuat::Identity,
+			GroundObjects, FCollisionShape::MakeSphere(ProbeRadius), Params);
 		if (!Wheel.bGrounded)
 		{
 			Wheel.Compression = FMath::FInterpTo(Wheel.Compression, 0.f, Dt, 10.f);
@@ -831,7 +835,7 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 			continue;
 		}
 
-		Wheel.Compression = FMath::Clamp(1.f - (Hit.Distance - Wheel.Radius) / SuspensionLength, 0.f, 1.f);
+		Wheel.Compression = FMath::Clamp(1.f - (Hit.Distance + ProbeRadius - Wheel.Radius) / SuspensionLength, 0.f, 1.f);
 		Wheel.ContactPoint = Hit.ImpactPoint;
 		Wheel.ContactNormal = Hit.ImpactNormal;
 

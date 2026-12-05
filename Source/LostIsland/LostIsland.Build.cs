@@ -12,6 +12,7 @@ public class LostIsland : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
+			"PhysicsCore",
 			"Engine",
 			"InputCore",
 			"EnhancedInput"

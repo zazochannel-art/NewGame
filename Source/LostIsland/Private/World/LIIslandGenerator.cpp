@@ -783,6 +783,16 @@ void ALIIslandGenerator::SetupEnvironment()
 	Settings.AmbientOcclusionIntensity = LookAmbientOcclusion;
 	Settings.bOverride_AmbientOcclusionRadius = true;
 	Settings.AmbientOcclusionRadius = 120.f;
+
+	// Cartoon ink lines around shapes (editor builds; the material is generated at startup).
+	Settings.WeightedBlendables.Array.Reset();
+	if (bCartoonOutline)
+	{
+		if (UMaterialInterface* Outline = LIGetOutlineMaterial())
+		{
+			Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Outline));
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------

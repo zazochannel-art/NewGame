@@ -38,6 +38,8 @@
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionPixelDepth.h"
 #include "Materials/MaterialExpressionSaturate.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionSceneTexture.h"
 #endif
 
 /**
@@ -603,7 +605,75 @@ namespace
 		LIMaterialGraph::RecompileMaterial(Material);
 		return Material;
 	}
+
+	/**
+	 * Cartoon ink lines, after tonemapping: darkens pixels where the depth jumps (silhouettes) or the surface normal
+	 * turns sharply (hard edges), fading out with distance so far hills and dense grass don't turn into scribbles.
+	 */
+	UMaterial* BuildOutlineMaterial()
+	{
+		UMaterial* Material = NewTransientMaterial(TEXT("M_LI_Outline"));
+		Material->MaterialDomain = MD_PostProcess;
+		Material->BlendableLocation = BL_SceneColorAfterTonemapping;
+
+		UMaterialExpressionSceneTexture* Scene = AddExpression<UMaterialExpressionSceneTexture>(Material, -600, 0);
+		UMaterialExpressionCustom* Ink = AddExpression<UMaterialExpressionCustom>(Material, -300, 0);
+		if (!Scene || !Ink)
+		{
+			return nullptr;
+		}
+		Scene->SceneTextureId = PPI_PostProcessInput0;
+
+		Ink->Description = TEXT("LI cartoon outline");
+		Ink->OutputType = CMOT_Float3;
+		Ink->Code = TEXT(R"HLSL(
+float d  = SceneTextureFetchFunc(Parameters, PPI_SceneDepth,  0,  0).r;
+float dl = SceneTextureFetchFunc(Parameters, PPI_SceneDepth, -1,  0).r;
+float dr = SceneTextureFetchFunc(Parameters, PPI_SceneDepth,  1,  0).r;
+float du = SceneTextureFetchFunc(Parameters, PPI_SceneDepth,  0, -1).r;
+float dd = SceneTextureFetchFunc(Parameters, PPI_SceneDepth,  0,  1).r;
+float depthEdge = abs(dl + dr + du + dd - 4.0 * d) / max(d, 1.0);
+float3 n  = SceneTextureFetchFunc(Parameters, PPI_WorldNormal,  0,  0).xyz;
+float normalEdge = length(n - SceneTextureFetchFunc(Parameters, PPI_WorldNormal, -1,  0).xyz)
+                 + length(n - SceneTextureFetchFunc(Parameters, PPI_WorldNormal,  1,  0).xyz)
+                 + length(n - SceneTextureFetchFunc(Parameters, PPI_WorldNormal,  0, -1).xyz)
+                 + length(n - SceneTextureFetchFunc(Parameters, PPI_WorldNormal,  0,  1).xyz);
+float edge = max(smoothstep(0.05, 0.15, depthEdge), smoothstep(1.8, 2.8, normalEdge));
+edge *= 1.0 - smoothstep(2500.0, 6000.0, d);
+return lerp(Color.rgb, Color.rgb * 0.22, edge * 0.85);
+)HLSL");
+		Ink->Inputs.Reset();
+		FCustomInput ColorInput;
+		ColorInput.InputName = TEXT("Color");
+		Ink->Inputs.Add(ColorInput);
+		Ink->Inputs[0].Input.Connect(0, Scene); // the scene texture's Color output
+
+		if (!LIMaterialGraph::ConnectMaterialProperty(Ink, TEXT(""), MP_EmissiveColor))
+		{
+			UE_LOG(LogLostIsland, Warning, TEXT("Outline material: connection failed."));
+			return nullptr;
+		}
+		LIMaterialGraph::RecompileMaterial(Material);
+		return Material;
+	}
 #endif // WITH_EDITOR
+}
+
+UMaterialInterface* LIGetOutlineMaterial()
+{
+#if WITH_EDITOR
+	static TWeakObjectPtr<UMaterial> Cached;
+	static bool bTried = false;
+	if (!bTried)
+	{
+		bTried = true;
+		Cached = BuildOutlineMaterial();
+		UE_LOG(LogLostIsland, Log, TEXT("Outline material %s."), Cached.IsValid() ? TEXT("built") : TEXT("unavailable"));
+	}
+	return Cached.Get();
+#else
+	return nullptr;
+#endif
 }
 
 UMaterialInterface* LIGetVertexColorMaterial()
