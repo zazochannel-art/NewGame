@@ -40,6 +40,7 @@
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
+#include "Materials/MaterialExpressionCameraPositionWS.h"
 #endif
 
 /**
@@ -401,9 +402,33 @@ namespace
 
 		// Depth below the surface, 0 at the shore -> 1 at ~5 m of water.
 		UMaterialExpressionDepthFade* Depth = AddExpression<UMaterialExpressionDepthFade>(Material, -900, 0);
-		// Thin band right at the waterline -> foam.
+		// The first ~1.6 m of water at the shore -> cartoon foam: a solid white line on the sand and bands that roll in.
 		UMaterialExpressionDepthFade* Shore = AddExpression<UMaterialExpressionDepthFade>(Material, -900, 300);
-		UMaterialExpressionOneMinus* Foam = AddExpression<UMaterialExpressionOneMinus>(Material, -700, 300);
+		UMaterialExpressionCustom* Foam = AddExpression<UMaterialExpressionCustom>(Material, -700, 300);
+		UMaterialExpressionTime* FoamTime = AddExpression<UMaterialExpressionTime>(Material, -900, 400);
+		UMaterialExpressionWorldPosition* FoamPosition = AddExpression<UMaterialExpressionWorldPosition>(Material, -900, 450);
+		if (Foam && FoamTime && FoamPosition)
+		{
+			Foam->OutputType = CMOT_Float1;
+			Foam->Description = TEXT("LI cartoon shore foam");
+			Foam->Code = TEXT(R"HLSL(
+float wobble = sin(P.x * 0.011 + T * 0.7) * 0.08 + sin(P.y * 0.017 - T * 0.5) * 0.08;
+float edge = 1.0 - smoothstep(0.16, 0.2, S + wobble * 0.5);
+float wave = frac(S * 1.6 + T * 0.3 + wobble);
+float band = smoothstep(0.66, 0.72, wave) * (1.0 - smoothstep(0.84, 0.9, wave)) * (1.0 - S);
+return saturate(edge + band * 1.4);
+)HLSL");
+			Foam->Inputs.Reset();
+			for (const TCHAR* Pin : { TEXT("S"), TEXT("T"), TEXT("P") })
+			{
+				FCustomInput Input;
+				Input.InputName = Pin;
+				Foam->Inputs.Add(Input);
+			}
+			Foam->Inputs[0].Input.Connect(0, Shore);
+			Foam->Inputs[1].Input.Connect(0, FoamTime);
+			Foam->Inputs[2].Input.Connect(0, FoamPosition);
+		}
 
 		UMaterialExpressionConstant3Vector* Shallow = AddColor(Material, FLinearColor(0.06f, 0.80f, 0.72f), -700, -200); // bright lagoon turquoise
 		UMaterialExpressionConstant3Vector* Deep = AddColor(Material, FLinearColor(0.01f, 0.22f, 0.38f), -700, -100);
@@ -424,7 +449,7 @@ namespace
 		}
 
 		Depth->FadeDistanceDefault = 500.f;
-		Shore->FadeDistanceDefault = 22.f;
+		Shore->FadeDistanceDefault = 160.f;
 		DepthOpacity->ConstA = 0.28f; // clear over the sand
 		DepthOpacity->ConstB = 0.94f; // nearly opaque in deep water
 		Opacity->ConstB = 1.f;        // foam is opaque
@@ -432,7 +457,6 @@ namespace
 		Roughness->ConstB = 0.12f;    // a little softer at grazing angles
 
 		bool bOk = true;
-		bOk &= LIMaterialGraph::ConnectMaterialExpressions(Shore, TEXT(""), Foam, TEXT(""));
 
 		bOk &= LIMaterialGraph::ConnectMaterialExpressions(Shallow, TEXT(""), WaterColor, TEXT("A"));
 		bOk &= LIMaterialGraph::ConnectMaterialExpressions(Deep, TEXT(""), WaterColor, TEXT("B"));
@@ -640,6 +664,8 @@ float normalEdge = length(n - SceneTextureFetchFunc(Parameters, PPI_WorldNormal,
                  + length(n - SceneTextureFetchFunc(Parameters, PPI_WorldNormal,  0,  1).xyz);
 float edge = max(smoothstep(0.05, 0.15, depthEdge), smoothstep(1.8, 2.8, normalEdge));
 edge *= 1.0 - smoothstep(2500.0, 6000.0, d);
+// the sea is translucent and not in the depth buffer: no lines on the seabed seen from above the water
+edge *= (C.z > 0.0 && P.z < -10.0) ? 0.0 : 1.0;
 return lerp(Color.rgb, Color.rgb * 0.22, edge * 0.85);
 )HLSL");
 		Ink->Inputs.Reset();
@@ -647,6 +673,20 @@ return lerp(Color.rgb, Color.rgb * 0.22, edge * 0.85);
 		ColorInput.InputName = TEXT("Color");
 		Ink->Inputs.Add(ColorInput);
 		Ink->Inputs[0].Input.Connect(0, Scene); // the scene texture's Color output
+		UMaterialExpressionWorldPosition* PixelPosition = AddExpression<UMaterialExpressionWorldPosition>(Material, -600, 200);
+		UMaterialExpressionCameraPositionWS* CameraPosition = AddExpression<UMaterialExpressionCameraPositionWS>(Material, -600, 300);
+		if (!PixelPosition || !CameraPosition)
+		{
+			return nullptr;
+		}
+		for (const TPair<const TCHAR*, UMaterialExpression*>& Pin : { TPair<const TCHAR*, UMaterialExpression*>(TEXT("P"), PixelPosition),
+			TPair<const TCHAR*, UMaterialExpression*>(TEXT("C"), CameraPosition) })
+		{
+			FCustomInput Input;
+			Input.InputName = Pin.Key;
+			Input.Input.Connect(0, Pin.Value);
+			Ink->Inputs.Add(Input);
+		}
 
 		if (!LIMaterialGraph::ConnectMaterialProperty(Ink, TEXT(""), MP_EmissiveColor))
 		{
