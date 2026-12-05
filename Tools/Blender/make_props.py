@@ -1,0 +1,126 @@
+# Builds LOST ISLAND's own loose farm-yard props in Blender (crate, barrels, traffic cone, pallet, round hay bale)
+# and exports them as one .glb. Sizes match the physics bodies in LIPhysicsProp.cpp; each model is centred on the
+# body's centre (not its base). The hay bale lies along its local Z axis, like the capsule it rides on.
+#   D:\Instal\blender.exe --background --factory-startup --python Tools\Blender\make_props.py -- [--preview]
+# Output: Tools/Blender/Export/li_props.glb; import with Tools/Blender/import_art.py.
+import math
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from li_blender import Model, R, S, T, make_material, run  # noqa: E402
+
+SEED = 911
+
+M = {
+    "crate": make_material("M_LI_CrateWood", (0.66, 0.48, 0.27)),
+    "crate_dark": make_material("M_LI_CrateWoodDark", (0.44, 0.30, 0.16)),
+    "crate_inside": make_material("M_LI_CrateInside", (0.22, 0.15, 0.09)),
+    "pallet": make_material("M_LI_PalletWood", (0.76, 0.62, 0.42)),
+    "pallet_block": make_material("M_LI_PalletBlock", (0.58, 0.45, 0.28)),
+    "drum_blue": make_material("M_LI_DrumBlue", (0.13, 0.34, 0.64), roughness=0.5, metallic=0.3),
+    "drum_red": make_material("M_LI_DrumRed", (0.72, 0.17, 0.11), roughness=0.5, metallic=0.3),
+    "drum_green": make_material("M_LI_DrumGreen", (0.21, 0.44, 0.21), roughness=0.5, metallic=0.3),
+    "drum_lid": make_material("M_LI_DrumLid", (0.33, 0.33, 0.35), roughness=0.45, metallic=0.5),
+    "cone": make_material("M_LI_ConeOrange", (0.98, 0.38, 0.07), roughness=0.6),
+    "cone_band": make_material("M_LI_ConeBand", (0.96, 0.96, 0.93), roughness=0.3),
+    "cone_base": make_material("M_LI_ConeBase", (0.12, 0.12, 0.13)),
+    "straw": make_material("M_LI_Straw", (0.86, 0.73, 0.40)),
+    "straw_end": make_material("M_LI_StrawEnd", (0.74, 0.58, 0.29)),
+    "straw_dark": make_material("M_LI_StrawDark", (0.62, 0.47, 0.22)),
+    "net": make_material("M_LI_BaleNet", (0.90, 0.90, 0.86)),
+}
+
+
+def crate(name, rng):
+    m = Model(name, rng)
+    h = 0.4  # half size: 80 cm cube
+    m.box((0, 0, 0), (h - 0.03, h - 0.03, h - 0.03), M["crate_inside"])
+    # three planks per face with small gaps
+    for i in range(3):
+        c = -h + 0.135 + i * 0.265
+        for s in (-1, 1):
+            m.box((s * (h - 0.02), 0, c), (0.02, h - 0.02, 0.12), M["crate"])   # +-X faces, horizontal planks
+            m.box((0, s * (h - 0.02), c), (h - 0.02, 0.02, 0.12), M["crate"])   # +-Y faces
+            m.box((c, 0, s * (h - 0.02)), (0.12, h - 0.02, 0.02), M["crate"])   # top and bottom
+    # battens on every edge
+    for a in (-1, 1):
+        for b in (-1, 1):
+            m.box((a * (h - 0.04), b * (h - 0.04), 0), (0.045, 0.045, h), M["crate_dark"])
+            m.box((a * (h - 0.04), 0, b * (h - 0.04)), (0.045, h, 0.045), M["crate_dark"])
+            m.box((0, a * (h - 0.04), b * (h - 0.04)), (h, 0.045, 0.045), M["crate_dark"])
+    for s in (-1, 1):  # diagonal braces on the X faces
+        m.box((s * (h + 0.005), 0, 0), (0.02, h * 1.2, 0.04), M["crate_dark"], R(roll=45))
+    return m.build()
+
+
+def barrel(name, rng, paint):
+    m = Model(name, rng)
+    r, hh = 0.29, 0.45
+    m.cone(T(0, 0, -hh), 16, r, r, hh * 2, paint)
+    for z in (-hh, -0.15, 0.13, hh - 0.03):  # rolling hoops and rims
+        m.cone(T(0, 0, z), 16, r + 0.015, r + 0.015, 0.03, M["drum_lid"] if abs(z) > 0.4 else paint)
+    m.cone(T(0, 0, hh - 0.005), 16, r - 0.03, r - 0.03, 0.01, M["drum_lid"])
+    m.cone(T(0.13, 0, hh), 6, 0.035, 0.035, 0.025, M["drum_lid"])  # bung
+    m.cone(T(-0.15, 0.05, hh), 6, 0.022, 0.022, 0.02, M["drum_lid"])  # vent
+    return m.build()
+
+
+def cone(name, rng):
+    m = Model(name, rng)
+    base = -0.35
+    m.box((0, 0, base + 0.02), (0.19, 0.19, 0.02), M["cone_base"])
+    m.cone(T(0, 0, base + 0.04), 14, 0.14, 0.025, 0.66, M["cone"])
+    for z0, height in ((0.22, 0.1), (0.42, 0.07)):  # reflective bands, following the taper
+        r0 = 0.14 - (z0 - 0.04) / 0.66 * 0.115
+        r1 = 0.14 - (z0 + height - 0.04) / 0.66 * 0.115
+        m.cone(T(0, 0, base + z0), 14, r0 + 0.004, r1 + 0.004, height, M["cone_band"])
+    return m.build()
+
+
+def pallet(name, rng):
+    m = Model(name, rng)
+    for x in (-0.5, 0.0, 0.5):
+        for y in (-0.42, 0.0, 0.42):
+            m.box((x, y, -0.03), (0.07, 0.07, 0.05), M["pallet_block"])  # nine blocks
+    for y in (-0.42, 0.0, 0.42):
+        m.box((0, y, 0.035), (0.6, 0.07, 0.012), M["pallet_block"])   # stringer boards
+        m.box((0, y, -0.09), (0.6, 0.07, 0.01), M["pallet"])          # bottom boards
+    for i in range(5):
+        x = -0.5 + i * 0.25
+        m.box((x, 0, 0.062), (0.075 + rng.uniform(-0.005, 0.005), 0.5, 0.012), M["pallet"])  # top boards
+    return m.build()
+
+
+def hay_bale(name, rng):
+    m = Model(name, rng)
+    r, hh = 0.6, 0.75
+    m.cone(T(0, 0, -hh), 18, r, r, hh * 2, M["straw"], jitter=0.025)
+    for z in (-hh - 0.012, hh - 0.008):  # spiral ends: rings in two shades, slightly sunk in the middle
+        m.cone(T(0, 0, z), 18, r * 0.92, r * 0.92, 0.02, M["straw_end"])
+        m.cone(T(0, 0, z + (0.004 if z > 0 else -0.004)), 18, r * 0.62, r * 0.62, 0.02, M["straw_dark"])
+        m.cone(T(0, 0, z + (0.008 if z > 0 else -0.008)), 18, r * 0.3, r * 0.3, 0.02, M["straw_end"])
+    for z in (-0.45, -0.15, 0.15, 0.45):  # net wrap
+        m.cone(T(0, 0, z), 18, r + 0.012, r + 0.012, 0.035, M["net"])
+    for i in range(14):  # loose straw tufts on the surface
+        a = rng.uniform(0, math.tau)
+        m.box((math.cos(a) * (r + 0.01), math.sin(a) * (r + 0.01), rng.uniform(-0.7, 0.7)),
+              (0.008, 0.008, rng.uniform(0.05, 0.1)), M["straw_dark"], R(math.degrees(a), rng.uniform(-50, 50)))
+    return m.build()
+
+
+def build_all():
+    rng = random.Random(SEED)
+    return [
+        crate("Crate", rng),
+        barrel("Barrel_Blue", rng, M["drum_blue"]),
+        barrel("Barrel_Red", rng, M["drum_red"]),
+        barrel("Barrel_Green", rng, M["drum_green"]),
+        cone("Cone", rng),
+        pallet("Pallet", rng),
+        hay_bale("HayBale", rng),
+    ]
+
+
+run("LIProps", "li_props", build_all, view_yaw=-30.0)

@@ -46,11 +46,12 @@ LOSTISLAND_API bool LIUseRealisticStyle();
 LOSTISLAND_API UProceduralMeshComponent* LICreateVisualComponent(AActor* Owner, USceneComponent* Parent = nullptr);
 
 /**
- * Own art for a building or prop (/Game/Art/Buildings/SM_<Name>, made in Blender: Tools/Blender/make_buildings.py):
+ * Own art for a building or prop (/Game/Art/<Folder>/SM_<Name>, made in Blender: Tools/Blender/make_*.py):
  * a cosmetic static mesh component (no collision) attached to Parent at RelativeLocation (the model's ground origin).
  * Returns null when the asset is not in the project, so callers keep their code-built model.
  */
-LOSTISLAND_API UStaticMeshComponent* LIAttachArtMesh(AActor* Owner, USceneComponent* Parent, const FVector& RelativeLocation, const TCHAR* Name);
+LOSTISLAND_API UStaticMeshComponent* LIAttachArtMesh(AActor* Owner, USceneComponent* Parent, const FVector& RelativeLocation, const TCHAR* Name,
+	const TCHAR* Folder = TEXT("Buildings"));
 
 /** Color * (1 +- Amount), alpha 1. Used to give every model a slightly different shade. */
 LOSTISLAND_API FLinearColor LIVaryColor(const FLinearColor& Color, FRandomStream& Random, float Amount);

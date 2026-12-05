@@ -130,6 +130,22 @@ void ALIPhysicsProp::BuildProp()
 		return;
 	}
 
+	// Own art from Blender (Tools/Blender/make_props.py) when it is in the project; the code-built model is the fallback.
+	if (ArtMesh)
+	{
+		ArtMesh->DestroyComponent();
+		ArtMesh = nullptr;
+	}
+	static const TCHAR* const BarrelArt[] = { TEXT("Barrel_Blue"), TEXT("Barrel_Red"), TEXT("Barrel_Green") }; // same order as the paints below
+	const TCHAR* ArtName = Type == ELIPropType::HayBale ? TEXT("HayBale") : Type == ELIPropType::Crate ? TEXT("Crate")
+		: Type == ELIPropType::Barrel ? BarrelArt[FMath::Abs(Variant) % 3] : Type == ELIPropType::Cone ? TEXT("Cone") : TEXT("Pallet");
+	ArtMesh = LIAttachArtMesh(this, Body, FVector::ZeroVector, ArtName, TEXT("Props"));
+	if (ArtMesh)
+	{
+		Visual->ClearAllMeshSections();
+		return;
+	}
+
 	FRandomStream Random(int32(Type) * 7919 + Variant * 131 + 17);
 	FLILowPolyMesh Mesh;
 

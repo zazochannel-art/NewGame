@@ -449,13 +449,13 @@ UProceduralMeshComponent* LICreateVisualComponent(AActor* Owner, USceneComponent
 	return Component;
 }
 
-UStaticMeshComponent* LIAttachArtMesh(AActor* Owner, USceneComponent* Parent, const FVector& RelativeLocation, const TCHAR* Name)
+UStaticMeshComponent* LIAttachArtMesh(AActor* Owner, USceneComponent* Parent, const FVector& RelativeLocation, const TCHAR* Name, const TCHAR* Folder)
 {
 	if (!Owner)
 	{
 		return nullptr;
 	}
-	const FString Path = FString::Printf(TEXT("/Game/Art/Buildings/SM_%s.SM_%s"), Name, Name);
+	const FString Path = FString::Printf(TEXT("/Game/Art/%s/SM_%s.SM_%s"), Folder, Name, Name);
 	UStaticMesh* Mesh = ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(Path));
 	if (!Mesh)
 	{
