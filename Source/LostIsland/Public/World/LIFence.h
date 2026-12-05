@@ -33,7 +33,7 @@ public:
 
 	float GetLength() const { return Length; }
 	int32 GetBayCount() const { return Bays.Num(); }
-	int32 GetBrokenBayCount() const { return FMath::CountBits(static_cast<uint64>(BrokenBays)); }
+	int32 GetBrokenBayCount() const { return static_cast<int32>(FMath::CountBits64(static_cast<uint64>(BrokenBays))); }
 
 	/** Speed above which a vehicle breaks through instead of bumping to a stop. */
 	static constexpr float BreakSpeedKmh = 9.f;

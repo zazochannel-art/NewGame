@@ -173,7 +173,7 @@ def render_preview(objects, path, upscale=None, view_yaw=0.0, grouped=False, bas
                 o.rotation_euler = (0, 0, math.radians(view_yaw))
                 off = Matrix.Rotation(math.radians(view_yaw), 4, "Z") @ Vector(o.get("preview_offset", (0, 0, 0)))
                 o.location = (x - min(xs) + off.x, off.y, base_z + off.z)  # vehicles: chassis centre ~1 m up
-                top = max(top, o.dimensions.z + base_z + off.z)
+                top = max(top, base_z + off.z + max((o.matrix_world @ v.co).z for v in o.data.vertices))
             x += max(xs) - min(xs) + 1.0
         objects = []
     for obj in objects:

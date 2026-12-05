@@ -174,7 +174,10 @@ void ALICharacter::BeginPlay()
 		PlaceholderBody->SetHiddenInGame(true);
 		BodyRoot->SetVisibility(false, /*bPropagateToChildren*/ true);
 		ApplyCastawayLook();
-		AttachRealCharacter();
+		if (!AttachCartoonCharacter())
+		{
+			AttachRealCharacter();
+		}
 	}
 	else
 	{
@@ -1242,6 +1245,69 @@ void ALICharacter::AttachRealCharacter()
 	Mannequin->SetRenderInDepthPass(false);
 	Mannequin->SetCastShadow(false);
 	UE_LOG(LogLostIsland, Log, TEXT("Real character: %d skeletal meshes follow the mannequin."), Driven);
+}
+
+bool ALICharacter::AttachCartoonCharacter()
+{
+	USkeletalMeshComponent* Mannequin = GetMesh();
+	const USkeletalMesh* MeshAsset = Mannequin ? Mannequin->GetSkeletalMeshAsset() : nullptr;
+	if (!MeshAsset || !ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Character/SM_Char_head.SM_Char_head"))))
+	{
+		return false;
+	}
+
+	// Same list as CHARACTER_BONES in Tools/Blender/import_art.py.
+	static const TCHAR* Bones[] = {
+		TEXT("head"), TEXT("neck_01"), TEXT("spine_03"), TEXT("pelvis"),
+		TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"),
+		TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r") };
+
+	// Each piece was modelled in the skeletal mesh's own space around the reference pose, so it hangs on its bone with
+	// the inverse of that bone's reference transform: in the reference pose it sits exactly where it was modelled.
+	const FReferenceSkeleton& RefSkeleton = MeshAsset->GetRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	auto ComponentSpaceRef = [&RefSkeleton, &RefPose](int32 BoneIndex)
+	{
+		FTransform Result = FTransform::Identity;
+		for (int32 Index = BoneIndex; Index != INDEX_NONE; Index = RefSkeleton.GetParentIndex(Index))
+		{
+			Result = Result * RefPose[Index];
+		}
+		return Result;
+	};
+
+	int32 Attached = 0;
+	for (const TCHAR* Bone : Bones)
+	{
+		const int32 BoneIndex = RefSkeleton.FindBoneIndex(FName(Bone));
+		const FString Path = FString::Printf(TEXT("/Game/Art/Character/SM_Char_%s.SM_Char_%s"), Bone, Bone);
+		UStaticMesh* Piece = ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(Path));
+		if (BoneIndex == INDEX_NONE || !Piece)
+		{
+			continue;
+		}
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+		Part->SetupAttachment(Mannequin, FName(Bone));
+		Part->SetStaticMesh(Piece);
+		Part->SetRelativeTransform(ComponentSpaceRef(BoneIndex).Inverse());
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCanEverAffectNavigation(false);
+		Part->RegisterComponent();
+		CartoonParts.Add(Part);
+		++Attached;
+	}
+	if (Attached == 0)
+	{
+		return false;
+	}
+
+	// Keep the mannequin animating (its bones carry the pieces) but do not draw it.
+	Mannequin->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Mannequin->SetRenderInMainPass(false);
+	Mannequin->SetRenderInDepthPass(false);
+	Mannequin->SetCastShadow(false);
+	UE_LOG(LogLostIsland, Log, TEXT("Cartoon character: %d pieces on the mannequin's bones."), Attached);
+	return true;
 }
 
 // ---------------------------------------------------------------------------

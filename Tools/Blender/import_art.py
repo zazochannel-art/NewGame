@@ -3,6 +3,7 @@
 #   Export/li_buildings.glb (make_buildings.py) -> /Game/Art/Buildings  barn, house, silo, depots, fuel pump (LIAttachArtMesh)
 #   Export/li_props.glb     (make_props.py)     -> /Game/Art/Props      crate, barrels, cone, pallet, hay bale (LIPhysicsProp)
 #   Export/li_animals.glb  (make_animals.py)   -> /Game/Art/Animals    cow, sheep, hen: body + legs pivoting at the hip (ALIFarmAnimal)
+#   Export/li_character.glb (make_character.py) -> /Game/Art/Character cartoon castaway, one piece per mannequin bone (ALICharacter)
 #   Export/Textures/*.png   (make_textures.py)  -> /Game/Art/Terrain    ground and water textures (ULIVisualAssets)
 #   UnrealEditor-Cmd.exe C:\dev\NewGame\LostIsland.uproject -run=pythonscript -script="C:\dev\NewGame\Tools\Blender\import_art.py" -unattended -nosplash
 # A pack whose .glb is missing is skipped. The editor must be closed. Check the log for "LIArt OK" or "LIArt ERROR".
@@ -10,6 +11,10 @@ import os
 import unreal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Bones that carry a piece of the cartoon castaway (make_character.py); ALICharacter::AttachCartoonCharacter uses the same list.
+CHARACTER_BONES = ["head", "neck_01", "spine_03", "pelvis"] + [p + s for s in ("_l", "_r")
+                                                            for p in ("upperarm", "lowerarm", "hand", "thigh", "calf", "foot")]
+
 PACKS = [
     ("li_nature.glb", "/Game/Art/Nature", ["Tree_Round", "Tree_RoundB", "Tree_Pine", "Tree_Birch", "Rock_Boulder",
                                            "Rock_Flat", "Rock_Tall", "Bush_Round", "Bush_Wide", "Grass_Clump"]),
@@ -19,6 +24,7 @@ PACKS = [
                                                  "Depot_Bricks", "FuelPump"]),
     ("li_animals.glb", "/Game/Art/Animals", ["Cow_Body", "Sheep_Body", "Hen_Body"]
      + ["%s_Leg%d" % (a, i) for a, n in (("Cow", 4), ("Sheep", 4), ("Hen", 2)) for i in range(n)]),
+    ("li_character.glb", "/Game/Art/Character", ["Char_" + b for b in CHARACTER_BONES]),
 ]
 
 assets = unreal.EditorAssetLibrary

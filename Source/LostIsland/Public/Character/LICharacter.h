@@ -185,8 +185,15 @@ protected:
 	void AttachRealCharacter();
 	static UClass* FindRealCharacterClass();
 
+	/** Hangs LOST ISLAND's own cartoon castaway (/Game/Art/Character, Tools/Blender/make_character.py) on the
+	 *  animated mannequin's bones, one rigid piece per bone, and hides the mannequin. False when the art is missing. */
+	bool AttachCartoonCharacter();
+
 	UPROPERTY(Transient)
 	TObjectPtr<class UChildActorComponent> RealCharacter;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UStaticMeshComponent>> CartoonParts;
 
 	UPROPERTY(ReplicatedUsing = OnRep_SeatedVehicle)
 	TObjectPtr<AActor> SeatedVehicle;

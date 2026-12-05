@@ -61,6 +61,10 @@ void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 			Shots->Targets.Add(*It);
 		}
 	}
+	if (GetPawn()) // the castaway, from the front
+	{
+		Shots->Targets.Add(GetPawn());
+	}
 	Shots->Camera = World->SpawnActor<ACameraActor>(FVector::ZeroVector, FRotator::ZeroRotator);
 	if (MyHUD)
 	{
@@ -105,9 +109,14 @@ void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 		}
 		FVector Origin, Extent;
 		Target->GetActorBounds(false, Origin, Extent);
+		if (Target->IsA<APawn>()) // its bounds take in the camera boom: frame the body itself
+		{
+			Origin = Target->GetActorLocation() + FVector(0.f, 0.f, 10.f);
+			Extent = FVector(40.f, 40.f, 95.f);
+		}
 		// Three-quarter view of the front (+X), a little from above.
 		const FVector Dir = Target->GetActorRotation().RotateVector(FRotator(18.f, 38.f, 0.f).Vector());
-		const float Distance = FMath::Max(Extent.Size(), Target->IsA<ALIFarmAnimal>() ? 60.f : 300.f) * 2.1f;
+		const float Distance = FMath::Max(Extent.Size(), (Target->IsA<ALIFarmAnimal>() || Target->IsA<APawn>()) ? 60.f : 300.f) * 2.1f;
 		const FVector Location = Origin + Dir * Distance;
 		Camera->SetActorLocationAndRotation(Location, (Origin - Location).Rotation());
 		SetViewTarget(Camera);
