@@ -192,6 +192,7 @@ private:
 	/** Local: the falling-rain effect around this machine's camera. */
 	void EnsureRainEffect();
 
+public:
 	// ---- Co-op feed and chaos physics (implemented in Core/LIChaos.cpp) ----
 
 	/** Exaggerated, funny physics: animals and players fly when hit, vehicles tip and bounce. Host setting. */
@@ -219,6 +220,8 @@ private:
 
 	/** Local: the recent feed lines, oldest first. */
 	const TArray<FMomentLine>& GetMoments() const { return Moments; }
+
+private:
 
 	UPROPERTY(Replicated)
 	double AnchorServerSeconds = 0.0;
