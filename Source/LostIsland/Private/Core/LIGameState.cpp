@@ -6,6 +6,7 @@
 #include "World/LIRainEffect.h"
 #include "LostIsland.h"
 #include "Save/LISaveSubsystem.h"
+#include "UI/LIGameSettings.h"
 #include "EngineUtils.h"
 #include "Math/RandomStream.h"
 #include "Net/UnrealNetwork.h"
@@ -32,6 +33,8 @@ void ALIGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ALIGameState, RainTo);
 	DOREPLIFETIME(ALIGameState, RainChangeServerSeconds);
 	DOREPLIFETIME(ALIGameState, RainFadeActive);
+	DOREPLIFETIME(ALIGameState, bChaosPhysics);
+	DOREPLIFETIME(ALIGameState, BestFlightMetres);
 }
 
 void ALIGameState::BeginPlay()
@@ -45,6 +48,10 @@ void ALIGameState::BeginPlay()
 	if (HasAuthority() && Money < 0)
 	{
 		Money = StartingMoney; // a loaded save may call SetFarmState afterwards
+	}
+	if (HasAuthority())
+	{
+		bChaosPhysics = FLIGameSettings::Get().bChaosPhysics; // the host's choice from the menu
 	}
 
 	GetWorldTimerManager().SetTimer(LightingTimerHandle, this, &ALIGameState::UpdateLighting, LightingUpdateInterval, true, 0.f);

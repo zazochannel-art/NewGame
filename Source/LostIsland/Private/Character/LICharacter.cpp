@@ -25,6 +25,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "GameFramework/PlayerState.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/LocalPlayer.h"
@@ -95,6 +98,16 @@ ALICharacter::ALICharacter()
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
+
+	NamePlate = CreateDefaultSubobject<UTextRenderComponent>(TEXT("NamePlate"));
+	NamePlate->SetupAttachment(RootComponent);
+	NamePlate->SetRelativeLocation(FVector(0.f, 0.f, 118.f));
+	NamePlate->SetHorizontalAlignment(EHTA_Center);
+	NamePlate->SetVerticalAlignment(EVRTA_TextBottom);
+	NamePlate->SetWorldSize(26.f);
+	NamePlate->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	NamePlate->SetCastShadow(false);
+	NamePlate->SetVisibility(false);
 
 	InteractionComponent = CreateDefaultSubobject<ULIInteractionComponent>(TEXT("Interaction"));
 	SurvivalComponent = CreateDefaultSubobject<ULISurvivalComponent>(TEXT("Survival"));
@@ -820,6 +833,10 @@ void ALICharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateFootsteps(DeltaSeconds);
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		UpdateNamePlate();
+	}
 
 	// Field of view from the settings menu (local camera only).
 	if (IsLocallyControlled() && FollowCamera)
@@ -1355,6 +1372,35 @@ bool ALICharacter::AttachCartoonCharacter()
 // ---------------------------------------------------------------------------
 // Vehicles
 // ---------------------------------------------------------------------------
+
+void ALICharacter::UpdateNamePlate()
+{
+	UWorld* World = GetWorld();
+	const APlayerState* State = GetPlayerState();
+	const bool bShow = World && World->GetNetMode() != NM_Standalone && !IsLocallyControlled() && State && !IsHidden() && !IsDead();
+	if (NamePlate->IsVisible() != bShow)
+	{
+		NamePlate->SetVisibility(bShow);
+	}
+	if (!bShow)
+	{
+		return;
+	}
+	const FString Name = State->GetPlayerName();
+	if (Name != NamePlateText)
+	{
+		NamePlateText = Name;
+		NamePlate->SetText(FText::FromString(Name));
+		// Each name gets its own bright colour, so friends tell each other apart at a glance.
+		NamePlate->SetTextRenderColor(FLinearColor::MakeFromHSV8(static_cast<uint8>(GetTypeHash(Name) % 256), 150, 255).ToFColor(true));
+	}
+	// Turn it toward this machine's camera.
+	if (const APlayerController* Viewer = World->GetFirstPlayerController(); Viewer && Viewer->PlayerCameraManager)
+	{
+		const FVector ToCamera = Viewer->PlayerCameraManager->GetCameraLocation() - NamePlate->GetComponentLocation();
+		NamePlate->SetWorldRotation(FRotator(0.f, ToCamera.Rotation().Yaw, 0.f));
+	}
+}
 
 void ALICharacter::SetSeatedVehicle(AActor* Vehicle)
 {

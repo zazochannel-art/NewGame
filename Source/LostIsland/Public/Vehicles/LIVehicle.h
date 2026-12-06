@@ -542,6 +542,14 @@ private:
 	UFUNCTION()
 	void OnChassisHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 	float LastCrashTime = -10.f;
+
+	// ---- Chaos physics and the feed (server) ----
+	/** Big air, rollovers and (with chaos physics) people on foot thrown out of the way. */
+	void UpdateChaosServer(float DeltaSeconds);
+	float AirTime = 0.f;
+	bool bWasTipped = false;
+	float ChaosHitTimer = 0.f;
+	TMap<TWeakObjectPtr<ALICharacter>, double> RecentlyLaunched;
 	/** Camera jolt left from the last crash (cm of shake), decays in UpdateCamera. */
 	float CrashShake = 0.f;
 	TArray<FDustPuff> SmokePuffs;

@@ -50,6 +50,12 @@ public:
 	void NewGameAndRestart();
 
 	/**
+	 * Server: save, then open the same world again with extra URL options ("listen" to host a co-op game,
+	 * "" to stop hosting). The saved state comes straight back, so nothing is lost by switching. Keeps ?World=.
+	 */
+	bool ReopenWorld(const FString& Options);
+
+	/**
 	 * Called by the GameMode at InitGame. Decides whether this map session uses the save.
 	 * Returns false when this map start is a restart requested by LoadAndRestart / NewGameAndRestart:
 	 * the URL options (?Seed=, ?NewGame) are left over from the original launch and must be ignored.

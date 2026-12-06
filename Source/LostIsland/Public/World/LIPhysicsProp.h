@@ -110,10 +110,16 @@ private:
 	/** Game time of the last impact sound, so a rolling or sliding prop does not machine-gun them. */
 	float LastImpactSoundTime = -1.f;
 
+	/** Chaos physics: when a vehicle last popped it into the air (once a second at most). */
+	float LastPopTime = -10.f;
+
 public:
 	/** Relative speed (cm/s) above which a crate breaks. */
 	static constexpr float CrateBreakSpeed = 450.f;
 	bool IsBroken() const { return bBroken; }
+
+	/** Server: give it a push (a change of velocity in cm/s) with a random tumble. The V shove. */
+	void Shove(const FVector& VelocityChange);
 	ELIPropType GetType() const { return Type; }
 
 };

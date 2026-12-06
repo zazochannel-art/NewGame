@@ -5,6 +5,7 @@
 #include "Character/LICharacter.h"
 #include "Core/LIPlayerController.h"
 #include "Core/LIGameState.h"
+#include "Core/LIChaos.h"
 #include "World/LICampfire.h"
 #include "World/LIDroppedLoot.h"
 #include "World/LISleepingBag.h"
@@ -34,6 +35,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
@@ -129,11 +131,54 @@ void ALIGameMode::FinishRestartPlayer(AController* NewPlayer, const FRotator& St
 {
 	Super::FinishRestartPlayer(NewPlayer, StartRotation);
 
+	// Co-op: everyone starts at the same spot; step aside from players already standing there (a ring of places).
+	if (APawn* Pawn = NewPlayer ? NewPlayer->GetPawn() : nullptr)
+	{
+		const FVector Start = Pawn->GetActorLocation();
+		const FVector Right = FRotator(0.f, StartRotation.Yaw, 0.f).RotateVector(FVector::RightVector);
+		const FVector Back = FRotator(0.f, StartRotation.Yaw, 0.f).RotateVector(FVector::BackwardVector);
+		auto IsFree = [this, Pawn](const FVector& Spot)
+		{
+			for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+			{
+				const APawn* Other = It->IsValid() ? (*It)->GetPawn() : nullptr;
+				if (Other && Other != Pawn && FVector::DistSquared2D(Other->GetActorLocation(), Spot) < FMath::Square(130.f))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+		if (!IsFree(Start))
+		{
+			for (int32 Index = 1; Index <= 12; ++Index)
+			{
+				const float Side = (Index % 2 == 1) ? 1.f : -1.f;
+				const FVector Spot = Start + Right * (Side * 160.f * ((Index + 1) / 2)) + Back * (Index > 6 ? 200.f : 0.f);
+				if (IsFree(Spot))
+				{
+					Pawn->TeleportTo(Spot, Pawn->GetActorRotation(), false, true);
+					break;
+				}
+			}
+		}
+	}
+
 	// First spawn of a player in a continued game: restore position, stats and inventory.
 	if (ULISaveSubsystem* SaveSubsystem = ULISaveSubsystem::Get(this))
 	{
 		SaveSubsystem->ApplyToPlayer(NewPlayer);
 	}
+}
+
+void ALIGameMode::Logout(AController* Exiting)
+{
+	const APlayerController* PC = Cast<APlayerController>(Exiting);
+	if (PC && !PC->IsLocalController() && PC->PlayerState)
+	{
+		LIChaos::Report(this, ELIMoment::Left, PC->PlayerState->GetPlayerName());
+	}
+	Super::Logout(Exiting);
 }
 
 int32 ALIGameMode::ChooseIslandSeed() const

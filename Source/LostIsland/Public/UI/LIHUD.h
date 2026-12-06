@@ -27,6 +27,9 @@ public:
 protected:
 	/** Everything but the menu and the FPS counter (may stop early, e.g. during the ending). */
 	void DrawGameHUD();
+
+	/** Top right: who is in the co-op game, and the feed of funny moments (cows in orbit, rollovers, joins). */
+	void DrawCoopFeed(float Top);
 	void DrawFpsCounter();
 	float SmoothedFrameSeconds = 1.f / 60.f;
 

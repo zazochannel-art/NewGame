@@ -4,6 +4,7 @@
 
 #include "Audio/LIAudio.h"
 #include "Character/LICharacter.h"
+#include "Core/LIChaos.h"
 #include "Vehicles/LIVehicle.h"
 #include "Visuals/LILowPolyMesh.h"
 #include "Visuals/LIVisualAssets.h"
@@ -19,6 +20,7 @@ namespace
 {
 	constexpr float MaxStepUp = 45.f;     // steeper than this per step (a wall, a roof edge) blocks the way
 	constexpr float BumpSpeedKmh = 9.f;   // a vehicle this fast clipping an animal sends it hopping
+	constexpr float LaunchSpeedKmh = 14.f; // with chaos physics, this fast sends it flying
 }
 
 const ALIFarmAnimal::FSpeciesInfo& ALIFarmAnimal::GetInfo(ELIAnimalSpecies InSpecies)
@@ -75,6 +77,7 @@ void ALIFarmAnimal::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(ALIFarmAnimal, Species, COND_InitialOnly);
+	DOREPLIFETIME(ALIFarmAnimal, Flight);
 }
 
 void ALIFarmAnimal::BeginPlay()
@@ -166,14 +169,18 @@ void ALIFarmAnimal::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	if (HasAuthority())
+	if (bLocalFlying)
+	{
+		UpdateFlight(DeltaSeconds);
+	}
+	else if (HasAuthority())
 	{
 		ThinkServer(DeltaSeconds);
 	}
 	AnimateModel(DeltaSeconds);
 }
 
-bool ALIFarmAnimal::FindThreat(FVector& OutFrom, bool& bOutHit) const
+bool ALIFarmAnimal::FindThreat(FVector& OutFrom, bool& bOutHit, const ALIVehicle** OutHitBy) const
 {
 	const FSpeciesInfo& Info = GetInfo(Species);
 	const FVector Here = GetActorLocation();
@@ -192,9 +199,13 @@ bool ALIFarmAnimal::FindThreat(FVector& OutFrom, bool& bOutHit) const
 			}
 			Radius *= Kmh > 15.f ? 2.f : 1.3f;
 			const float Reach = Vehicle->GetRootComponent()->Bounds.SphereRadius * 0.55f + Info.BoxExtent.X;
-			if (Kmh > BumpSpeedKmh && FVector::DistSquared2D(Here, Vehicle->GetActorLocation()) < FMath::Square(Reach))
+			if (FMath::Abs(Kmh) > BumpSpeedKmh && FVector::DistSquared2D(Here, Vehicle->GetActorLocation()) < FMath::Square(Reach))
 			{
 				bOutHit = true;
+				if (OutHitBy)
+				{
+					*OutHitBy = Vehicle;
+				}
 			}
 		}
 		else if (const ALICharacter* Character = Cast<ALICharacter>(Pawn); !Character || Character->GetSeatedVehicle())
@@ -232,8 +243,21 @@ void ALIFarmAnimal::ThinkServer(float DeltaSeconds)
 		ThinkTimer = 0.25f;
 		FVector From;
 		bool bHit = false;
-		if (FindThreat(From, bHit))
+		const ALIVehicle* HitBy = nullptr;
+		if (FindThreat(From, bHit, &HitBy))
 		{
+			// Chaos physics: a vehicle going at a fair clip does not nudge it, it sends it tumbling through the air.
+			if (bHit && HitBy && FMath::Abs(HitBy->GetSpeedKmh()) > LaunchSpeedKmh && LIChaos::IsOn(this))
+			{
+				const FVector CarVelocity = HitBy->GetVelocity();
+				const float Speed = static_cast<float>(CarVelocity.Size());
+				const FVector Away = (GetActorLocation() - HitBy->GetActorLocation()).GetSafeNormal2D();
+				const float Light = Species == ELIAnimalSpecies::Hen ? 1.3f : Species == ELIAnimalSpecies::Sheep ? 1.15f : 1.f;
+				FVector LaunchVelocity = (CarVelocity * 1.15f + Away * 250.f) * Light + FVector(0.f, 0.f, (450.f + Speed * 0.55f) * Light);
+				LaunchVelocity = LaunchVelocity.GetClampedToMaxSize(3500.f);
+				Launch(LaunchVelocity, LIChaos::PlayerNameOf(HitBy));
+				return;
+			}
 			FleeFrom = From;
 			FleeTime = Random.FRandRange(1.5f, 2.5f);
 			bWalking = false;
@@ -423,4 +447,172 @@ void ALIFarmAnimal::PlayCall(float Pitch)
 		Radius = 1500.f;
 	}
 	LIAudio::PlayAt(this, Name, GetActorLocation() + FVector(0.f, 0.f, 60.f), 0.8f, Pitch, Radius);
+}
+
+// ---------------------------------------------------------------------------
+// Flight (chaos physics)
+// ---------------------------------------------------------------------------
+
+void ALIFarmAnimal::Launch(const FVector& Velocity, const FString& By)
+{
+	if (!HasAuthority() || Flight.bActive)
+	{
+		return;
+	}
+	LaunchedBy = By;
+	FlightOrigin = GetActorLocation();
+	FlightTime = 0.f;
+	Bounces = 0;
+	FleeTime = 0.f;
+	HopTime = 0.f;
+	bWalking = false;
+
+	// A gentle shove (no chaos) barely turns it; a real launch sends it head over heels.
+	const float SpinScale = (LIChaos::IsOn(this) ? 1.f : 0.25f) * FMath::Clamp(static_cast<float>(Velocity.Size()) / 900.f, 0.3f, 1.5f);
+	const FVector Spin(Random.FRandRange(-1.f, 1.f) * 560.f, Random.FRandRange(-1.f, 1.f) * 300.f, Random.FRandRange(-1.f, 1.f) * 560.f);
+
+	// Clients fly the arc themselves from the replicated start (smooth at any frame rate); the transform
+	// replicates again once it has landed.
+	SetReplicateMovement(false);
+	StartArc(GetActorLocation() + FVector(0.f, 0.f, 5.f), Velocity, Spin * SpinScale);
+	MulticastLaunchCry();
+}
+
+void ALIFarmAnimal::StartArc(const FVector& From, const FVector& Velocity, const FVector& Spin)
+{
+	FlyVelocity = Velocity;
+	FlySpin = Spin;
+	bLocalFlying = true;
+	SetActorLocation(From);
+	if (HasAuthority())
+	{
+		Flight.Start = From;
+		Flight.Velocity = Velocity;
+		Flight.Spin = Spin;
+		++Flight.Id;
+		Flight.bActive = true;
+	}
+}
+
+void ALIFarmAnimal::OnRep_Flight()
+{
+	if (Flight.bActive)
+	{
+		FlyVelocity = Flight.Velocity;
+		FlySpin = Flight.Spin;
+		bLocalFlying = true;
+		SetActorLocation(Flight.Start);
+	}
+	else
+	{
+		bLocalFlying = false; // landed: the replicated transform takes over again
+	}
+}
+
+void ALIFarmAnimal::MulticastLaunchCry_Implementation()
+{
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		PlayCall(1.35f); // a startled, higher call
+		LIAudio::PlayAt(this, TEXT("impact_hay"), GetActorLocation(), 0.9f, 0.8f, 3000.f);
+	}
+}
+
+void ALIFarmAnimal::UpdateFlight(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	const FSpeciesInfo& Info = GetInfo(Species);
+	const float Dt = FMath::Min(DeltaSeconds, 1.f / 20.f);
+	const FVector Location = GetActorLocation();
+	FlightTime += Dt;
+
+	FlyVelocity.Z += World->GetGravityZ() * Dt;
+	FVector Next = Location + FlyVelocity * Dt;
+	const FRotator Rotation = GetActorRotation() + FRotator(FlySpin.X * Dt, FlySpin.Y * Dt, FlySpin.Z * Dt);
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(LIAnimalFlight), false, this);
+	const FCollisionObjectQueryParams Static(ECC_WorldStatic);
+	const FVector Middle(0.f, 0.f, Info.BoxCenter.Z);
+	FHitResult Hit;
+
+	// A wall, a barn, a silo: bounce off it.
+	if (World->LineTraceSingleByObjectType(Hit, Location + Middle, Next + Middle, Static, Params) && Hit.ImpactNormal.Z < 0.5f)
+	{
+		const FVector Back = Hit.ImpactPoint - Middle + Hit.ImpactNormal * (Info.BoxExtent.Y + 5.f);
+		if (GetNetMode() != NM_DedicatedServer)
+		{
+			LIAudio::PlayAt(this, TEXT("impact_wood"), Hit.ImpactPoint, 0.7f, 0.85f, 3000.f);
+		}
+		if (HasAuthority())
+		{
+			StartArc(Back, FlyVelocity.MirrorByVector(Hit.ImpactNormal) * 0.45f, FlySpin * 0.7f);
+		}
+		else
+		{
+			FlyVelocity.X = 0.f; // wait for the server's new arc
+			FlyVelocity.Y = 0.f;
+			SetActorLocationAndRotation(Back, Rotation);
+		}
+		return;
+	}
+
+	// The ground (falling only).
+	const float Top = static_cast<float>(FMath::Max(Location.Z, Next.Z)) + 60.f;
+	if (FlyVelocity.Z <= 0.f && World->LineTraceSingleByObjectType(Hit, FVector(Next.X, Next.Y, Top), FVector(Next.X, Next.Y, Next.Z - 5.f), Static, Params))
+	{
+		const FVector Ground = Hit.ImpactPoint;
+		const float Impact = static_cast<float>(-FlyVelocity.Z);
+		if (Impact > 250.f && GetNetMode() != NM_DedicatedServer)
+		{
+			LIAudio::PlayAt(this, TEXT("impact_hay"), Ground, FMath::Clamp(Impact / 1200.f, 0.3f, 1.f), 0.75f, 3000.f);
+		}
+		if (HasAuthority())
+		{
+			if (Impact > 380.f && Bounces < 2)
+			{
+				++Bounces;
+				StartArc(Ground + FVector(0.f, 0.f, 2.f), FVector(FlyVelocity.X * 0.55f, FlyVelocity.Y * 0.55f, Impact * 0.38f), FlySpin * 0.5f);
+			}
+			else
+			{
+				Land(Ground);
+			}
+		}
+		else
+		{
+			FlyVelocity = FVector::ZeroVector; // sit on the ground until the server says what happens next
+			SetActorLocationAndRotation(Ground, Rotation);
+		}
+		return;
+	}
+
+	// Lost in the sky or under the world (should not happen): put it back at home.
+	if (HasAuthority() && (FlightTime > 12.f || Next.Z < Home.Z - 20000.f))
+	{
+		Land(Home);
+		return;
+	}
+	SetActorLocationAndRotation(Next, Rotation);
+}
+
+void ALIFarmAnimal::Land(const FVector& Where)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	bLocalFlying = false;
+	Flight.bActive = false;
+	SetActorLocationAndRotation(Where, FRotator(0.f, GetActorRotation().Yaw, 0.f));
+	SetReplicateMovement(true);
+	GroundZ = static_cast<float>(Where.Z);
+	FlyVelocity = FVector::ZeroVector;
+	bWalking = false;
+	IdleTime = Random.FRandRange(1.5f, 3.f); // dazed for a moment
+
+	const float Metres = static_cast<float>(FVector::Dist2D(FlightOrigin, Where)) / 100.f;
+	if (Metres >= 4.f)
+	{
+		LIChaos::Report(this, ELIMoment::AnimalLaunched, LaunchedBy, FString(), static_cast<uint8>(Species), Metres);
+	}
 }

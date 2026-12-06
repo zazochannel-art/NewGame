@@ -35,6 +35,7 @@ public:
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual void FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void Logout(AController* Exiting) override;
 
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Island")
 	ALIIslandGenerator* GetIsland() const { return Island; }

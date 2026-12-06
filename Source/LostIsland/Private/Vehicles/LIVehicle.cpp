@@ -5,6 +5,7 @@
 #include "Components/AudioComponent.h"
 
 #include "Character/LICharacter.h"
+#include "Core/LIChaos.h"
 #include "Core/LIGameMode.h"
 #include "Core/LIGameState.h"
 #include "Core/LIPlayerController.h"
@@ -22,6 +23,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
@@ -666,6 +668,10 @@ void ALIVehicle::Tick(float DeltaSeconds)
 		UpdateFuel(DeltaSeconds);
 	}
 	SimulatePhysics(DeltaSeconds);
+	if (HasAuthority())
+	{
+		UpdateChaosServer(DeltaSeconds);
+	}
 	UpdateWheelVisuals(DeltaSeconds);
 	if (GetNetMode() != NM_DedicatedServer)
 	{
@@ -920,7 +926,10 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 
 	// Anti-roll bars: wheels facing each other across an axle share their compression difference, so the body
 	// leans less in corners and on side slopes (and is much harder to roll over).
-	const float AntiRollRate = AntiRoll * Stiffness * SuspensionLength; // force per unit of compression difference
+	// Chaos physics (every machine reads the same replicated flag): softer anti-roll bars, so a fast turn or a bump
+	// on a slope can tip it over, and less help in the air, so jumps end in tumbles.
+	const bool bChaos = LIChaos::IsOn(this);
+	const float AntiRollRate = AntiRoll * (bChaos ? 0.45f : 1.f) * Stiffness * SuspensionLength; // force per unit of compression difference
 	int32 GroundedWheels = 0;
 	for (int32 A = 0; A < NumWheels; ++A)
 	{
@@ -959,11 +968,12 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 	}
 
 	// Airborne: gently turn the wheels back toward the ground so jumps end on the tyres, not the roof.
-	if (GroundedWheels == 0 && AirControl > 0.f)
+	const float AirHelp = AirControl * (bChaos ? 0.3f : 1.f);
+	if (GroundedWheels == 0 && AirHelp > 0.f)
 	{
 		const FVector Correction = FVector::CrossProduct(Up, FVector::UpVector); // axis * sin(angle)
 		const FVector AngularVelocity = Chassis->GetPhysicsAngularVelocityInRadians();
-		Chassis->AddTorqueInRadians((Correction * 4.f - AngularVelocity * 0.8f) * AirControl, NAME_None, /*bAccelChange*/ true);
+		Chassis->AddTorqueInRadians((Correction * 4.f - AngularVelocity * 0.8f) * AirHelp, NAME_None, /*bAccelChange*/ true);
 	}
 }
 
@@ -1321,6 +1331,93 @@ void ALIVehicle::OnChassisHit(UPrimitiveComponent* HitComponent, AActor* OtherAc
 	if (IsLocallyControlled())
 	{
 		CrashShake = FMath::Max(CrashShake, FMath::Lerp(4.f, 18.f, Strength));
+	}
+
+	// Chaos physics: a hard crash into the world bounces the vehicle up and gives it a cartoon spin.
+	if (HasAuthority() && Strength > 0.3f && !Cast<ALICharacter>(OtherActor) && LIChaos::IsOn(this))
+	{
+		const FVector Axis(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-0.3f, 0.3f));
+		Chassis->AddImpulse(FVector(0.f, 0.f, 250.f + 450.f * Strength), NAME_None, /*bVelChange*/ true);
+		Chassis->AddAngularImpulseInDegrees(Axis.GetSafeNormal() * 100.f * Strength, NAME_None, /*bVelChange*/ true);
+	}
+}
+
+void ALIVehicle::UpdateChaosServer(float DeltaSeconds)
+{
+	if (!Driver)
+	{
+		AirTime = 0.f;
+		bWasTipped = IsTippedOver();
+		return;
+	}
+	const FString DriverName = LIChaos::PlayerNameOf(this);
+
+	// Big air: all wheels off the ground for a while, reported on landing.
+	bool bAnyGrounded = false;
+	for (const FLIVehicleWheel& Wheel : Wheels)
+	{
+		bAnyGrounded |= Wheel.bGrounded;
+	}
+	if (!bAnyGrounded)
+	{
+		AirTime += DeltaSeconds;
+	}
+	else
+	{
+		if (AirTime > 1.2f)
+		{
+			LIChaos::Report(this, ELIMoment::BigAir, DriverName, FString(), 0, AirTime);
+		}
+		AirTime = 0.f;
+	}
+
+	const bool bTipped = IsTippedOver();
+	if (bTipped && !bWasTipped)
+	{
+		LIChaos::Report(this, ELIMoment::Rollover, DriverName);
+	}
+	bWasTipped = bTipped;
+
+	// Chaos physics: people on foot in the way are thrown clear instead of stopping the vehicle dead.
+	ChaosHitTimer -= DeltaSeconds;
+	if (ChaosHitTimer > 0.f || !LIChaos::IsOn(this))
+	{
+		return;
+	}
+	ChaosHitTimer = 0.05f;
+	const FVector Velocity = Chassis->GetPhysicsLinearVelocity();
+	const float Kmh = static_cast<float>(Velocity.Size()) / CmPerSecPerKmh;
+	if (Kmh < 12.f)
+	{
+		return;
+	}
+	const FTransform Frame = Chassis->GetComponentTransform();
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (TActorIterator<ALICharacter> It(GetWorld()); It; ++It)
+	{
+		ALICharacter* Character = *It;
+		if (Character == Driver || Character->IsDead() || Character->GetSeatedVehicle())
+		{
+			continue;
+		}
+		const FVector Local = Frame.InverseTransformPosition(Character->GetActorLocation());
+		if (FMath::Abs(Local.X) > BoxExtent.X + 70.f || FMath::Abs(Local.Y) > BoxExtent.Y + 70.f || FMath::Abs(Local.Z) > BoxExtent.Z + 160.f)
+		{
+			continue;
+		}
+		if (FVector::DotProduct(Character->GetActorLocation() - GetActorLocation(), Velocity) <= 0.f)
+		{
+			continue; // behind: we are driving away from them
+		}
+		if (const double* Last = RecentlyLaunched.Find(Character); Last && Now - *Last < 2.0)
+		{
+			continue;
+		}
+		RecentlyLaunched.Add(Character, Now);
+		const FVector Away = (Character->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		Character->LaunchCharacter(Velocity * 1.1f + Away * 300.f + FVector(0.f, 0.f, 600.f + Kmh * 12.f), true, true);
+		Character->MulticastPlayAction(ELICharacterAction::HitReact);
+		LIChaos::Report(this, ELIMoment::PlayerLaunched, DriverName, LIChaos::PlayerNameOf(Character));
 	}
 }
 

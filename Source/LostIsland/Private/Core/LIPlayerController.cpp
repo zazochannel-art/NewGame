@@ -59,6 +59,12 @@ void ALIPlayerController::BeginPlay()
 		}
 		GetWorldTimerManager().SetTimer(AmbienceTimer, this, &ALIPlayerController::UpdateAmbience, 0.5f, true, 0.1f);
 
+		// Back from a co-op game that dropped or never connected (the engine reopens the default map with these).
+		if (GetWorld()->URL.HasOption(TEXT("closed")) || GetWorld()->URL.HasOption(TEXT("failed")))
+		{
+			ClientShowMessage(NSLOCTEXT("LICoop", "ConnectionLost", "Could not reach the co-op game, or it ended. Back on your own farm."));
+		}
+
 #if !UE_BUILD_SHIPPING
 		// -LIScreenshotTour on the command line: run the visual smoke test, then quit.
 		if (HasAuthority() && FParse::Param(FCommandLine::Get(), TEXT("LIScreenshotTour")))
@@ -80,6 +86,20 @@ void ALIPlayerController::SetupInputComponent()
 	{
 		InputComponent->BindKey(Key, IE_Pressed, this, &ALIPlayerController::ToggleSettingsMenu).bExecuteWhenPaused = true;
 	}
+	// V (or the right thumbstick click) on foot: shove what is in front of you.
+	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &ALIPlayerController::OnShovePressed);
+	InputComponent->BindKey(EKeys::Gamepad_RightThumbstick, IE_Pressed, this, &ALIPlayerController::OnShovePressed);
+}
+
+void ALIPlayerController::ApplyMenuInputMode()
+{
+	FInputModeGameAndUI Mode;
+	Mode.SetHideCursorDuringCapture(false);
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(Mode);
+	SetShowMouseCursor(true);
+	bEnableClickEvents = true;
+	bEnableMouseOverEvents = true;
 }
 
 bool ALIPlayerController::IsSettingsMenuOpen() const
@@ -143,13 +163,7 @@ void ALIPlayerController::SetSettingsMenuOpen(bool bOpen)
 	if (bOpen)
 	{
 		PushInputComponent(MenuInput);
-		FInputModeGameAndUI Mode;
-		Mode.SetHideCursorDuringCapture(false);
-		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-		SetInputMode(Mode);
-		SetShowMouseCursor(true);
-		bEnableClickEvents = true;
-		bEnableMouseOverEvents = true;
+		ApplyMenuInputMode();
 		SetIgnoreMoveInput(true);
 		SetIgnoreLookInput(true);
 		if (GetNetMode() == NM_Standalone)
@@ -159,6 +173,7 @@ void ALIPlayerController::SetSettingsMenuOpen(bool bOpen)
 	}
 	else
 	{
+		CloseCoopPanel();
 		PopInputComponent(MenuInput);
 		SetInputMode(FInputModeGameOnly());
 		SetShowMouseCursor(false);

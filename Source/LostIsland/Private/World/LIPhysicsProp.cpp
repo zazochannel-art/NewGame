@@ -6,6 +6,7 @@
 #include "Vehicles/LIVehicle.h"
 #include "World/LIDebris.h"
 #include "Audio/LIAudio.h"
+#include "Core/LIChaos.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -328,11 +329,30 @@ void ALIPhysicsProp::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherA
 	// How hard the knock was: the change of speed it gave the prop, or a vehicle ramming it.
 	const float DeltaV = NormalImpulse.Size() / FMath::Max(Body->GetMass(), 1.f);
 	PlayImpactSound(DeltaV, Hit.ImpactPoint);
+	const ALIVehicle* Vehicle = Cast<ALIVehicle>(OtherActor);
+
+	// Chaos physics: rammed bales, barrels and cones do not just slide away, they leap into the air and tumble.
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (HasAuthority() && Vehicle && Type != ELIPropType::Crate && Now - LastPopTime > 1.f && LIChaos::IsOn(this))
+	{
+		const float Kmh = FMath::Abs(Vehicle->GetSpeedKmh());
+		if (Kmh > 15.f)
+		{
+			LastPopTime = Now;
+			Body->AddImpulse(Vehicle->GetVelocity() * 0.6f + FVector(0.f, 0.f, 350.f + Kmh * 14.f), NAME_None, /*bVelChange*/ true);
+			Body->AddAngularImpulseInDegrees(FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 420.f,
+				NAME_None, /*bVelChange*/ true);
+			if (Type == ELIPropType::HayBale && Kmh > 25.f)
+			{
+				LIChaos::Report(this, ELIMoment::BaleLaunched, LIChaos::PlayerNameOf(Vehicle));
+			}
+		}
+	}
+
 	if (!HasAuthority() || Type != ELIPropType::Crate)
 	{
 		return;
 	}
-	const ALIVehicle* Vehicle = Cast<ALIVehicle>(OtherActor);
 	if (DeltaV < CrateBreakSpeed && !(Vehicle && Vehicle->GetSpeedKmh() > 18.f))
 	{
 		return;
@@ -341,6 +361,18 @@ void ALIPhysicsProp::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherA
 	BreakVelocity = OtherComp && OtherComp->IsSimulatingPhysics() ? OtherComp->GetPhysicsLinearVelocity() : Body->GetPhysicsLinearVelocity();
 	ShowBroken();
 	SetLifeSpan(2.f); // gone for everyone; the planks are local and fade on their own
+}
+
+void ALIPhysicsProp::Shove(const FVector& VelocityChange)
+{
+	if (!HasAuthority() || bBroken || !Body || !Body->IsSimulatingPhysics())
+	{
+		return;
+	}
+	Body->AddImpulse(VelocityChange, NAME_None, /*bVelChange*/ true);
+	Body->AddAngularImpulseInDegrees(FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 300.f,
+		NAME_None, /*bVelChange*/ true);
+	LastPopTime = GetWorld()->GetTimeSeconds();
 }
 
 void ALIPhysicsProp::PlayImpactSound(float DeltaV, const FVector& Where)

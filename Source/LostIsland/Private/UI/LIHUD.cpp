@@ -17,6 +17,8 @@
 #include "UI/LILocalization.h"
 #include "UI/LISettingsMenu.h"
 #include "Misc/App.h"
+#include "GameFramework/PlayerState.h"
+#include "HAL/PlatformTime.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -66,6 +68,66 @@ void ALIHUD::NotifyHitBoxBeginCursorOver(FName BoxName)
 	if (const ALIPlayerController* PC = Cast<ALIPlayerController>(GetOwningPlayerController()); PC && PC->IsSettingsMenuOpen())
 	{
 		PC->GetSettingsMenu()->OnHitBoxHover(BoxName);
+	}
+}
+
+void ALIHUD::DrawCoopFeed(float Top)
+{
+	const UWorld* World = GetWorld();
+	const ALIGameState* GameState = World ? World->GetGameState<ALIGameState>() : nullptr;
+	if (!GameState)
+	{
+		return;
+	}
+	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
+	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+	const float Right = Canvas->ClipX - 24.f;
+	float Y = Top;
+
+	// Who is here (co-op only), and for the host the address friends type.
+	if (World->GetNetMode() == NM_ListenServer || World->GetNetMode() == NM_Client)
+	{
+		FString Names;
+		for (const APlayerState* State : GameState->PlayerArray)
+		{
+			if (State)
+			{
+				Names += Names.IsEmpty() ? State->GetPlayerName() : TEXT(", ") + State->GetPlayerName();
+			}
+		}
+		FText Line = FText::Format(NSLOCTEXT("LIHUD", "CoopPlayers", "CO-OP  {0}/4:  {1}"), FText::AsNumber(GameState->PlayerArray.Num()), FText::FromString(Names));
+		if (World->GetNetMode() == NM_ListenServer)
+		{
+			Line = FText::Format(NSLOCTEXT("LIHUD", "CoopHostLine", "{0}   (join: {1})"), Line, FText::FromString(ALIPlayerController::GetLanAddress()));
+		}
+		const FString Text = Line.ToString();
+		float W = 0.f, H = 0.f;
+		GetTextSize(Text, W, H, SmallFont, 1.f);
+		DrawPanel(Right - W - 12.f, Y - 4.f, W + 20.f, H + 8.f);
+		DrawText(Text, FLinearColor(0.55f, 0.8f, 1.f), Right - W - 2.f, Y, SmallFont, 1.f);
+		Y += H + 14.f;
+	}
+
+	// The feed: newest at the bottom, each line fades out after a few seconds.
+	const double Now = FPlatformTime::Seconds();
+	for (const ALIGameState::FMomentLine& Moment : GameState->GetMoments())
+	{
+		const double Age = Now - Moment.Time;
+		if (Age > 7.0)
+		{
+			continue;
+		}
+		const float Alpha = FMath::Clamp(static_cast<float>(7.0 - Age), 0.f, 1.f);
+		const float Scale = Moment.bBig ? 1.25f : 1.f;
+		// A big moment pops in: a little larger for the first fraction of a second.
+		const float Pop = Moment.bBig ? 1.f + 0.3f * FMath::Clamp(1.f - static_cast<float>(Age) / 0.35f, 0.f, 1.f) : 1.f;
+		const FString Text = Moment.Text.ToString();
+		float W = 0.f, H = 0.f;
+		GetTextSize(Text, W, H, Font, Scale * Pop);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f * Alpha), Right - W - 14.f, Y - 3.f, W + 22.f, H + 6.f);
+		const FLinearColor Color = Moment.bBig ? FLinearColor(1.f, 0.8f, 0.25f, Alpha) : FLinearColor(0.97f, 0.95f, 0.9f, Alpha);
+		DrawText(Text, Color, Right - W - 4.f, Y, Font, Scale * Pop);
+		Y += H + 8.f;
 	}
 }
 
@@ -190,6 +252,7 @@ void ALIHUD::DrawGameHUD()
 			DrawText(Text, PromptColor, Canvas->ClipX - W - 24.f, 24.f, Font, 1.f);
 		}
 	}
+	DrawCoopFeed(60.f);
 	if (PC && PC->IsInventoryOpen())
 	{
 		DrawInventoryPanel(Character);
