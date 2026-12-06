@@ -173,7 +173,7 @@ def render_preview(objects, path, upscale=None, view_yaw=0.0, grouped=False, bas
                 o.rotation_euler = (0, 0, math.radians(view_yaw))
                 off = Matrix.Rotation(math.radians(view_yaw), 4, "Z") @ Vector(o.get("preview_offset", (0, 0, 0)))
                 o.location = (x - min(xs) + off.x, off.y, base_z + off.z)  # vehicles: chassis centre ~1 m up
-                top = max(top, o.dimensions.z + base_z + off.z)
+                top = max(top, base_z + off.z + max((o.matrix_world @ v.co).z for v in o.data.vertices))
             x += max(xs) - min(xs) + 1.0
         objects = []
     for obj in objects:
@@ -208,7 +208,7 @@ def render_preview(objects, path, upscale=None, view_yaw=0.0, grouped=False, bas
     bpy.data.objects.remove(cam)
 
 
-def run(tag, file_stem, build_all, upscale=None, view_yaw=0.0, grouped=False, base_z=1.0):
+def run(tag, file_stem, build_all, upscale=None, view_yaw=0.0, grouped=False, base_z=1.0, vertex_colors=False):
     """Clears the scene, builds the models, optionally renders a preview (--preview) and exports Export/<stem>.glb."""
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     for obj in list(bpy.data.objects):
@@ -221,5 +221,6 @@ def run(tag, file_stem, build_all, upscale=None, view_yaw=0.0, grouped=False, ba
     if "--preview" in args:
         render_preview(objects, os.path.join(OUT, file_stem + "_preview.png"), upscale, view_yaw, grouped, base_z)
     glb = os.path.join(OUT, file_stem + ".glb")
-    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=False, export_apply=True)
+    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=False, export_apply=True,
+                              export_vertex_color="ACTIVE" if vertex_colors else "MATERIAL")
     print("%s DONE %s" % (tag, glb))

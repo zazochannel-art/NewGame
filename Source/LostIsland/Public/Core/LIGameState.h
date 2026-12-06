@@ -8,6 +8,20 @@
 
 class ALIIslandGenerator;
 
+/** Something worth a line in everyone's feed (co-op and chaos physics, see Core/LIChaos.h). */
+UENUM()
+enum class ELIMoment : uint8
+{
+	Joined,          // Who joined the farm
+	Left,            // Who left
+	AnimalLaunched,  // Who sent an animal (Extra = ELIAnimalSpecies, bit 7 = new record) flying Value metres
+	PlayerLaunched,  // Who (driver) ran over Other
+	Shoved,          // Who shoved Other (V)
+	BigAir,          // Who was airborne Value seconds in a vehicle
+	Rollover,        // Who flipped their vehicle
+	BaleLaunched,    // Who sent a hay bale flying
+};
+
 /**
  * ALIGameState
  *
@@ -178,6 +192,37 @@ private:
 	/** Local: the falling-rain effect around this machine's camera. */
 	void EnsureRainEffect();
 
+public:
+	// ---- Co-op feed and chaos physics (implemented in Core/LIChaos.cpp) ----
+
+	/** Exaggerated, funny physics: animals and players fly when hit, vehicles tip and bounce. Host setting. */
+	bool IsChaosPhysics() const { return bChaosPhysics; }
+
+	/** Server: turn the chaos physics on or off for everyone. */
+	void SetChaosPhysics(bool bOn) { if (HasAuthority()) { bChaosPhysics = bOn; } }
+
+	/** Farthest animal flight this session (metres), for the "new record" line. */
+	float GetBestFlightMetres() const { return BestFlightMetres; }
+
+	/** Server: report a moment to every player's feed (rate-limited per kind; see LIChaos::Report). */
+	void ReportMoment(ELIMoment Kind, const FString& Who, const FString& Other, uint8 Extra, float Value);
+
+	/** Server -> everyone: add a line to the feed (formatted in each player's own language). */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastMoment(ELIMoment Kind, const FString& Who, const FString& Other, uint8 Extra, float Value);
+
+	struct FMomentLine
+	{
+		FText Text;
+		double Time = 0.0;  // real seconds when it arrived
+		bool bBig = false;  // a record or a big flight: drawn larger
+	};
+
+	/** Local: the recent feed lines, oldest first. */
+	const TArray<FMomentLine>& GetMoments() const { return Moments; }
+
+private:
+
 	UPROPERTY(Replicated)
 	double AnchorServerSeconds = 0.0;
 
@@ -226,4 +271,15 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> RainEffect;
+
+	UPROPERTY(Replicated)
+	bool bChaosPhysics = true;
+
+	UPROPERTY(Replicated)
+	float BestFlightMetres = 0.f;
+
+	TArray<FMomentLine> Moments;
+
+	/** Server: when each kind of moment was last reported (spam guard). */
+	TMap<uint8, double> LastMomentTime;
 };

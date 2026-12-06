@@ -7,6 +7,8 @@
 #include "LIPlayerController.generated.h"
 
 class ULISettingsMenu;
+class SWidget;
+class UAudioComponent;
 
 /**
  * ALIPlayerController
@@ -30,6 +32,14 @@ class ULISettingsMenu;
  *     LIScreenshotTour [Quit]        (day, beach, forest, wreck, sunset: screenshot + FPS each; 1 = quit after)
  *
  * Save commands (all builds):  LISave, LILoad, LINewGame   (also F5 / F9 on the character)
+ *
+ * Co-op commands (all builds, see Core/LICoop.cpp; also in the P menu under CO-OP):
+ *     LIHost                         host this world for friends (listen server, UDP port 7777)
+ *     LIJoin <Address>               join a friend: LIJoin 192.168.1.20  (or name:port)
+ *     LILeave                        leave the co-op game / stop hosting
+ *     LIName <Name>                  the name the others see above you
+ *     LIChaosMode <0|1>              host: chaos physics off / on
+ * V on foot shoves the animal, prop or player in front of you.
  */
 UCLASS()
 class LOSTISLAND_API ALIPlayerController : public APlayerController
@@ -200,13 +210,57 @@ public:
 	UFUNCTION(Exec)
 	void LIArtShots(int32 bQuitWhenDone);
 
-	/** Dev: writes every vehicle's chassis and wheel layout to Tools/Blender/vehicles.json for make_vehicles.py. */
+	// ---- Co-op (Core/LICoop.cpp) ----
+
+	/** Host this world for up to three friends: it reopens as a listen server (saved first, nothing is lost). */
 	UFUNCTION(Exec)
-	void LIDumpVehicles();
+	void LIHost();
+
+	/** Join a friend's game by address (IP or host name, optionally :port). */
+	UFUNCTION(Exec)
+	void LIJoin(const FString& Address);
+
+	/** Leave the co-op game: a friend goes back to their own farm, the host stops hosting. */
+	UFUNCTION(Exec)
+	void LILeave();
+
+	/** The name the other players see. */
+	UFUNCTION(Exec)
+	void LIName(const FString& Name);
+
+	/** Host: chaos physics off (0) or on (1). */
+	UFUNCTION(Exec)
+	void LIChaosMode(int32 bOn);
+
+	/** Whether this machine is in a co-op game (hosting or joined). */
+	bool IsInCoopGame() const { return GetNetMode() == NM_ListenServer || GetNetMode() == NM_Client; }
+
+	/** The co-op window (name, host, join by address). Opened from the P menu. */
+	void OpenCoopPanel();
+	void CloseCoopPanel();
+	bool IsCoopPanelOpen() const { return CoopPanel.IsValid(); }
+
+	/** This machine's address on the local network (what LAN friends type in Join). */
+	static FString GetLanAddress();
+
+	/** Mouse and focus as the P menu wants them. */
+	void ApplyMenuInputMode();
+
+	UFUNCTION(Server, Reliable)
+	void ServerSetPlayerName(const FString& Name);
+
+	UFUNCTION(Server, Reliable)
+	void ServerSetChaosPhysics(bool bOn);
+
+	UFUNCTION(Server, Reliable)
+	void ServerShove();
 
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
+	virtual void PawnLeavingGame() override;
+	virtual void ReceivedPlayer() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	FTimerHandle VehicleTestTimer;
@@ -256,6 +310,12 @@ private:
 
 	bool bInventoryOpen = false;
 
+	// ---- Co-op ----
+	void OnShovePressed();
+	double LastShoveTime = -10.0;
+	bool bNameAnnounced = false;
+	TSharedPtr<SWidget> CoopPanel;
+
 	// LIScreenshotTour state.
 	void AdvanceScreenshotTour();
 	void CaptureScreenshotTourStep();
@@ -284,4 +344,17 @@ private:
 	/** Pushed on top of the input stack while the menu is open; blocks the pawn's input. */
 	UPROPERTY(Transient)
 	TObjectPtr<UInputComponent> MenuInput;
+
+	// Ambience for the local player: birds by day, crickets at night, a breath of wind (2D loops, see Audio/LIAudio.h).
+	void UpdateAmbience();
+	FTimerHandle AmbienceTimer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> BirdsAudio;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> CricketsAudio;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> WindAudio;
 };

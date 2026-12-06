@@ -11,6 +11,10 @@
 #include "Core/LIGameMode.h"
 #include "World/LIIslandGenerator.h"
 #include "World/LIBuildingPiece.h"
+#include "Audio/LIAudio.h"
+#include "World/LIRaft.h"
+#include "World/LIFence.h"
+#include "World/LIPhysicsProp.h"
 #include "World/LIStorageChest.h"
 #include "Crafting/LICraftingComponent.h"
 #include "Items/LIItemRegistrySubsystem.h"
@@ -21,6 +25,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "GameFramework/PlayerState.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/LocalPlayer.h"
@@ -42,6 +49,7 @@
 #include "TimerManager.h"
 #include "Visuals/LILowPolyMesh.h"
 #include "Visuals/LIVisualAssets.h"
+#include "Visuals/LIAmbientDust.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
@@ -80,15 +88,32 @@ ALICharacter::ALICharacter()
 	CameraBoom->SocketOffset = FVector(0.f, 0.f, 40.f);
 	CameraBoom->bUsePawnControlRotation = true;
 	CameraBoom->bEnableCameraLag = true;
-	CameraBoom->CameraLagSpeed = 12.f;
+	CameraBoom->CameraLagSpeed = 10.f;
+	// Smooth follow: a little rotation lag and a capped lag distance, so fast turns and bumps never jerk the view.
+	CameraBoom->bEnableCameraRotationLag = true;
+	CameraBoom->CameraRotationLagSpeed = 20.f;
+	CameraBoom->CameraLagMaxDistance = 120.f;
+	CameraBoom->ProbeSize = 16.f;
 
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 
+	NamePlate = CreateDefaultSubobject<UTextRenderComponent>(TEXT("NamePlate"));
+	NamePlate->SetupAttachment(RootComponent);
+	NamePlate->SetRelativeLocation(FVector(0.f, 0.f, 118.f));
+	NamePlate->SetHorizontalAlignment(EHTA_Center);
+	NamePlate->SetVerticalAlignment(EVRTA_TextBottom);
+	NamePlate->SetWorldSize(26.f);
+	NamePlate->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	NamePlate->SetCastShadow(false);
+	NamePlate->SetVisibility(false);
+
 	InteractionComponent = CreateDefaultSubobject<ULIInteractionComponent>(TEXT("Interaction"));
 	SurvivalComponent = CreateDefaultSubobject<ULISurvivalComponent>(TEXT("Survival"));
 	InventoryComponent = CreateDefaultSubobject<ULIInventoryComponent>(TEXT("Inventory"));
+	// Dust and pollen floating around the local player's camera (visual only).
+	CreateDefaultSubobject<ULIAmbientDust>(TEXT("AmbientDust"));
 	CraftingComponent = CreateDefaultSubobject<ULICraftingComponent>(TEXT("Crafting"));
 
 	// Standard UE mannequin alignment for when a skeletal mesh is assigned.
@@ -170,7 +195,10 @@ void ALICharacter::BeginPlay()
 		PlaceholderBody->SetHiddenInGame(true);
 		BodyRoot->SetVisibility(false, /*bPropagateToChildren*/ true);
 		ApplyCastawayLook();
-		AttachRealCharacter();
+		if (!AttachSurvivorCharacter() && !AttachCartoonCharacter())
+		{
+			AttachRealCharacter();
+		}
 	}
 	else
 	{
@@ -804,6 +832,11 @@ void ALICharacter::ApplyMovementSpeed()
 void ALICharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateFootsteps(DeltaSeconds);
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		UpdateNamePlate();
+	}
 
 	// Field of view from the settings menu (local camera only).
 	if (IsLocallyControlled() && FollowCamera)
@@ -1239,9 +1272,135 @@ void ALICharacter::AttachRealCharacter()
 	UE_LOG(LogLostIsland, Log, TEXT("Real character: %d skeletal meshes follow the mannequin."), Driven);
 }
 
+bool ALICharacter::AttachSurvivorCharacter()
+{
+	USkeletalMeshComponent* Mannequin = GetMesh();
+	USkeletalMesh* Survivor = ULIVisualAssets::LoadOptional<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Art/Character/SKM_Survivor.SKM_Survivor")));
+	if (!Mannequin || !Mannequin->GetSkeletalMeshAsset() || !Survivor)
+	{
+		return false;
+	}
+	SurvivorBody = NewObject<USkeletalMeshComponent>(this, TEXT("SurvivorBody"));
+	SurvivorBody->SetupAttachment(Mannequin);
+	SurvivorBody->SetSkeletalMeshAsset(Survivor);
+	SurvivorBody->SetLeaderPoseComponent(Mannequin);
+	// The one material that reads skin, cloth, leather, hair and metal from the vertex colours (the import can leave the
+	// slot on the engine's grid material, so it is set here as well).
+	if (UMaterialInterface* SurvivorMaterial = ULIVisualAssets::LoadOptional<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Art/Character/M_Survivor.M_Survivor"))))
+	{
+		for (int32 Slot = 0; Slot < FMath::Max(1, SurvivorBody->GetNumMaterials()); ++Slot)
+		{
+			SurvivorBody->SetMaterial(Slot, SurvivorMaterial);
+		}
+	}
+	SurvivorBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SurvivorBody->SetCanEverAffectNavigation(false);
+	SurvivorBody->RegisterComponent();
+
+	// Keep the mannequin animating (it drives the bones) but do not draw it.
+	Mannequin->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Mannequin->SetRenderInMainPass(false);
+	Mannequin->SetRenderInDepthPass(false);
+	Mannequin->SetCastShadow(false);
+	UE_LOG(LogLostIsland, Log, TEXT("Survivor character: skinned mesh follows the mannequin."));
+	return true;
+}
+
+bool ALICharacter::AttachCartoonCharacter()
+{
+	USkeletalMeshComponent* Mannequin = GetMesh();
+	const USkeletalMesh* MeshAsset = Mannequin ? Mannequin->GetSkeletalMeshAsset() : nullptr;
+	if (!MeshAsset || !ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Character/SM_Char_head.SM_Char_head"))))
+	{
+		return false;
+	}
+
+	// Same list as CHARACTER_BONES in Tools/Blender/import_art.py.
+	static const TCHAR* Bones[] = {
+		TEXT("head"), TEXT("neck_01"), TEXT("spine_03"), TEXT("pelvis"),
+		TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"),
+		TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r") };
+
+	// Each piece was modelled in the skeletal mesh's own space around the reference pose, so it hangs on its bone with
+	// the inverse of that bone's reference transform: in the reference pose it sits exactly where it was modelled.
+	const FReferenceSkeleton& RefSkeleton = MeshAsset->GetRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	auto ComponentSpaceRef = [&RefSkeleton, &RefPose](int32 BoneIndex)
+	{
+		FTransform Result = FTransform::Identity;
+		for (int32 Index = BoneIndex; Index != INDEX_NONE; Index = RefSkeleton.GetParentIndex(Index))
+		{
+			Result = Result * RefPose[Index];
+		}
+		return Result;
+	};
+
+	int32 Attached = 0;
+	for (const TCHAR* Bone : Bones)
+	{
+		const int32 BoneIndex = RefSkeleton.FindBoneIndex(FName(Bone));
+		const FString Path = FString::Printf(TEXT("/Game/Art/Character/SM_Char_%s.SM_Char_%s"), Bone, Bone);
+		UStaticMesh* Piece = ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(Path));
+		if (BoneIndex == INDEX_NONE || !Piece)
+		{
+			continue;
+		}
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+		Part->SetupAttachment(Mannequin, FName(Bone));
+		Part->SetStaticMesh(Piece);
+		Part->SetRelativeTransform(ComponentSpaceRef(BoneIndex).Inverse());
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCanEverAffectNavigation(false);
+		Part->RegisterComponent();
+		CartoonParts.Add(Part);
+		++Attached;
+	}
+	if (Attached == 0)
+	{
+		return false;
+	}
+
+	// Keep the mannequin animating (its bones carry the pieces) but do not draw it.
+	Mannequin->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Mannequin->SetRenderInMainPass(false);
+	Mannequin->SetRenderInDepthPass(false);
+	Mannequin->SetCastShadow(false);
+	UE_LOG(LogLostIsland, Log, TEXT("Cartoon character: %d pieces on the mannequin's bones."), Attached);
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // Vehicles
 // ---------------------------------------------------------------------------
+
+void ALICharacter::UpdateNamePlate()
+{
+	UWorld* World = GetWorld();
+	const APlayerState* State = GetPlayerState();
+	const bool bShow = World && World->GetNetMode() != NM_Standalone && !IsLocallyControlled() && State && !IsHidden() && !IsDead();
+	if (NamePlate->IsVisible() != bShow)
+	{
+		NamePlate->SetVisibility(bShow);
+	}
+	if (!bShow)
+	{
+		return;
+	}
+	const FString Name = State->GetPlayerName();
+	if (Name != NamePlateText)
+	{
+		NamePlateText = Name;
+		NamePlate->SetText(FText::FromString(Name));
+		// Each name gets its own bright colour, so friends tell each other apart at a glance.
+		NamePlate->SetTextRenderColor(FLinearColor::MakeFromHSV8(static_cast<uint8>(GetTypeHash(Name) % 256), 150, 255).ToFColor(true));
+	}
+	// Turn it toward this machine's camera.
+	if (const APlayerController* Viewer = World->GetFirstPlayerController(); Viewer && Viewer->PlayerCameraManager)
+	{
+		const FVector ToCamera = Viewer->PlayerCameraManager->GetCameraLocation() - NamePlate->GetComponentLocation();
+		NamePlate->SetWorldRotation(FRotator(0.f, ToCamera.Rotation().Yaw, 0.f));
+	}
+}
 
 void ALICharacter::SetSeatedVehicle(AActor* Vehicle)
 {
@@ -1283,4 +1442,48 @@ void ALICharacter::ApplySeatedState()
 		}
 	}
 	InteractionComponent->SetScanningEnabled(!bSeated && IsLocallyControlled() && IsPlayerControlled());
+}
+
+void ALICharacter::UpdateFootsteps(float DeltaSeconds)
+{
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const float Speed = GetVelocity().Size2D();
+	if (GetNetMode() == NM_DedicatedServer || !Movement || !Movement->IsMovingOnGround() || SeatedVehicle || IsDead() || Speed < 40.f)
+	{
+		StepDistance = FMath::Min(StepDistance, 40.f); // the first step comes soon after starting to walk
+		return;
+	}
+	const float Stride = Speed > 400.f ? 150.f : 90.f;
+	StepDistance += Speed * DeltaSeconds;
+	if (StepDistance < Stride)
+	{
+		return;
+	}
+	StepDistance -= Stride;
+
+	// What is underfoot: boards (built floors, the raft, crates, fences), sand or gravel (beach, roads), else grass.
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetSimpleCollisionHalfHeight());
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(LIFootstep), false, this);
+	FString Surface = TEXT("grass");
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Feet + FVector(0.f, 0.f, 30.f), Feet - FVector(0.f, 0.f, 60.f), ECC_Visibility, Params))
+	{
+		const AActor* Ground = Hit.GetActor();
+		if (Ground && (Ground->IsA<ALIBuildingPiece>() || Ground->IsA<ALIRaft>() || Ground->IsA<ALIFence>() || Ground->IsA<ALIPhysicsProp>()))
+		{
+			Surface = TEXT("wood");
+		}
+		else if (const ALIIslandGenerator* Island = Cast<ALIIslandGenerator>(Ground))
+		{
+			const FVector Local = Island->GetActorTransform().InverseTransformPosition(Hit.ImpactPoint);
+			const FVector2D XY(Local.X, Local.Y);
+			if (Island->IsValley() ? Island->GetRoadWeight(XY) > 0.4f : Island->GetBiomeAt(XY) == ELIIslandBiome::Beach)
+			{
+				Surface = TEXT("sand");
+			}
+		}
+	}
+	const float Volume = FMath::GetMappedRangeValueClamped(FVector2D(100.f, 600.f), FVector2D(0.35f, 0.8f), Speed);
+	LIAudio::PlayAt(this, FString::Printf(TEXT("step_%s%d"), *Surface, (StepCount++ + FMath::RandRange(0, 1)) % 3), Feet,
+		Volume, FMath::FRandRange(0.92f, 1.08f), 1500.f);
 }

@@ -1,8 +1,11 @@
 // Copyright LOST ISLAND Team. All Rights Reserved.
 
 #include "Vehicles/LIVehicle.h"
+#include "Audio/LIAudio.h"
+#include "Components/AudioComponent.h"
 
 #include "Character/LICharacter.h"
+#include "Core/LIChaos.h"
 #include "Core/LIGameMode.h"
 #include "Core/LIGameState.h"
 #include "Core/LIPlayerController.h"
@@ -20,6 +23,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
@@ -33,6 +37,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Components/StaticMeshComponent.h"
 #include "Visuals/LIVisualAssets.h"
+#include "World/LIIslandGenerator.h"
 
 #define LOCTEXT_NAMESPACE "LIVehicle"
 
@@ -165,6 +170,9 @@ void ALIVehicle::BeginPlay()
 	// Mass and balance on every machine: clients simulate too (replicated physics corrects them).
 	Chassis->SetMassOverrideInKg(NAME_None, Mass, true);
 	Chassis->SetCenterOfMass(CenterOfMassOffset);
+	EngineAudio = LIAudio::MakeLoop(this, Chassis, TEXT("engine_loop"), 4500.f);
+	Chassis->SetNotifyRigidBodyCollision(true);
+	Chassis->OnComponentHit.AddDynamic(this, &ALIVehicle::OnChassisHit);
 	if (HasAuthority())
 	{
 		Chassis->SetSimulatePhysics(true);
@@ -635,6 +643,7 @@ void ALIVehicle::ServerReset_Implementation()
 void ALIVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateEngineSound(DeltaSeconds);
 
 	if (HasAuthority() && Driver && Driver->IsDead())
 	{
@@ -659,6 +668,10 @@ void ALIVehicle::Tick(float DeltaSeconds)
 		UpdateFuel(DeltaSeconds);
 	}
 	SimulatePhysics(DeltaSeconds);
+	if (HasAuthority())
+	{
+		UpdateChaosServer(DeltaSeconds);
+	}
 	UpdateWheelVisuals(DeltaSeconds);
 	if (GetNetMode() != NM_DedicatedServer)
 	{
@@ -857,9 +870,26 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 		const float LateralSpeed = FVector::DotProduct(PointVelocity, WheelRight);
 		const float LongSpeed = FVector::DotProduct(PointVelocity, WheelForward);
 
+		// The ground under the tyre: mud and sand slip and drag, roads hold (sampled a few times a second).
+		if (const ALIIslandGenerator* Terrain = Cast<ALIIslandGenerator>(Hit.GetActor()))
+		{
+			const double Now = World->GetTimeSeconds();
+			if (Now >= Wheel.SurfaceCheckTime)
+			{
+				const FVector Local = Terrain->GetActorTransform().InverseTransformPosition(Hit.ImpactPoint);
+				Terrain->GetGroundTraction(FVector2D(Local.X, Local.Y), static_cast<float>(Hit.ImpactNormal.Z), Wheel.SurfaceGrip, Wheel.SurfaceDrag);
+				Wheel.SurfaceCheckTime = Now + 0.12 + FMath::FRand() * 0.06;
+			}
+		}
+		else
+		{
+			Wheel.SurfaceGrip = 1.f; // props, floors, the raft: firm
+			Wheel.SurfaceDrag = 0.f;
+		}
+
 		const bool bRear = !Wheel.bSteers;
 		const float Grip = TyreGrip * ((bRear && bHandbrake) ? HandbrakeRearGrip : 1.f);
-		const float MaxFriction = Grip * Wheel.GripScale * WetGrip * SpringForce;
+		const float MaxFriction = Grip * Wheel.GripScale * WetGrip * Wheel.SurfaceGrip * SpringForce;
 
 		// Sideways: cancel most of the slide this step, as far as the grip allows.
 		const float LateralForce = -LateralSpeed * WheelMass / Dt * 0.6f;
@@ -880,6 +910,7 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 		{
 			Resist = Mass * CoastDeceleration * 100.f / NumWheels;
 		}
+		Resist += Wheel.SurfaceDrag * SpringForce; // soft ground drags on the tyre, driving or not
 		LongForce -= FMath::Sign(LongSpeed) * FMath::Min(Resist, StopForce);
 
 		// Friction circle: the tyre cannot give more than its grip in any direction.
@@ -895,7 +926,10 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 
 	// Anti-roll bars: wheels facing each other across an axle share their compression difference, so the body
 	// leans less in corners and on side slopes (and is much harder to roll over).
-	const float AntiRollRate = AntiRoll * Stiffness * SuspensionLength; // force per unit of compression difference
+	// Chaos physics (every machine reads the same replicated flag): softer anti-roll bars, so a fast turn or a bump
+	// on a slope can tip it over, and less help in the air, so jumps end in tumbles.
+	const bool bChaos = LIChaos::IsOn(this);
+	const float AntiRollRate = AntiRoll * (bChaos ? 0.45f : 1.f) * Stiffness * SuspensionLength; // force per unit of compression difference
 	int32 GroundedWheels = 0;
 	for (int32 A = 0; A < NumWheels; ++A)
 	{
@@ -934,11 +968,12 @@ void ALIVehicle::SimulatePhysics(float DeltaSeconds)
 	}
 
 	// Airborne: gently turn the wheels back toward the ground so jumps end on the tyres, not the roof.
-	if (GroundedWheels == 0 && AirControl > 0.f)
+	const float AirHelp = AirControl * (bChaos ? 0.3f : 1.f);
+	if (GroundedWheels == 0 && AirHelp > 0.f)
 	{
 		const FVector Correction = FVector::CrossProduct(Up, FVector::UpVector); // axis * sin(angle)
 		const FVector AngularVelocity = Chassis->GetPhysicsAngularVelocityInRadians();
-		Chassis->AddTorqueInRadians((Correction * 4.f - AngularVelocity * 0.8f) * AirControl, NAME_None, /*bAccelChange*/ true);
+		Chassis->AddTorqueInRadians((Correction * 4.f - AngularVelocity * 0.8f) * AirHelp, NAME_None, /*bAccelChange*/ true);
 	}
 }
 
@@ -1279,6 +1314,113 @@ void ALIVehicle::UseModelParts(const FString& Name, int32 NumWheels)
 	}
 }
 
+void ALIVehicle::OnChassisHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	// The change of speed the hit gave the whole vehicle: a light prop barely registers, a tree or a wall at speed does.
+	const float DeltaV = NormalImpulse.Size() / FMath::Max(Chassis->GetMass(), 1.f);
+	constexpr float CrashSpeed = 180.f; // cm/s
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (DeltaV < CrashSpeed || Now - LastCrashTime < 0.5f)
+	{
+		return;
+	}
+	LastCrashTime = Now;
+	const float Strength = FMath::Clamp((DeltaV - CrashSpeed) / 900.f, 0.f, 1.f);
+	LIAudio::PlayAt(this, TEXT("crash_metal"), Hit.ImpactPoint.IsNearlyZero() ? GetActorLocation() : FVector(Hit.ImpactPoint),
+		FMath::Lerp(0.3f, 1.f, Strength), FMath::Lerp(1.1f, 0.9f, Strength) * FMath::FRandRange(0.95f, 1.05f), 6000.f);
+	if (IsLocallyControlled())
+	{
+		CrashShake = FMath::Max(CrashShake, FMath::Lerp(4.f, 18.f, Strength));
+	}
+
+	// Chaos physics: a hard crash into the world bounces the vehicle up and gives it a cartoon spin.
+	if (HasAuthority() && Strength > 0.3f && !Cast<ALICharacter>(OtherActor) && LIChaos::IsOn(this))
+	{
+		const FVector Axis(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-0.3f, 0.3f));
+		Chassis->AddImpulse(FVector(0.f, 0.f, 250.f + 450.f * Strength), NAME_None, /*bVelChange*/ true);
+		Chassis->AddAngularImpulseInDegrees(Axis.GetSafeNormal() * 100.f * Strength, NAME_None, /*bVelChange*/ true);
+	}
+}
+
+void ALIVehicle::UpdateChaosServer(float DeltaSeconds)
+{
+	if (!Driver)
+	{
+		AirTime = 0.f;
+		bWasTipped = IsTippedOver();
+		return;
+	}
+	const FString DriverName = LIChaos::PlayerNameOf(this);
+
+	// Big air: all wheels off the ground for a while, reported on landing.
+	bool bAnyGrounded = false;
+	for (const FLIVehicleWheel& Wheel : Wheels)
+	{
+		bAnyGrounded |= Wheel.bGrounded;
+	}
+	if (!bAnyGrounded)
+	{
+		AirTime += DeltaSeconds;
+	}
+	else
+	{
+		if (AirTime > 1.2f)
+		{
+			LIChaos::Report(this, ELIMoment::BigAir, DriverName, FString(), 0, AirTime);
+		}
+		AirTime = 0.f;
+	}
+
+	const bool bTipped = IsTippedOver();
+	if (bTipped && !bWasTipped)
+	{
+		LIChaos::Report(this, ELIMoment::Rollover, DriverName);
+	}
+	bWasTipped = bTipped;
+
+	// Chaos physics: people on foot in the way are thrown clear instead of stopping the vehicle dead.
+	ChaosHitTimer -= DeltaSeconds;
+	if (ChaosHitTimer > 0.f || !LIChaos::IsOn(this))
+	{
+		return;
+	}
+	ChaosHitTimer = 0.05f;
+	const FVector Velocity = Chassis->GetPhysicsLinearVelocity();
+	const float Kmh = static_cast<float>(Velocity.Size()) / CmPerSecPerKmh;
+	if (Kmh < 12.f)
+	{
+		return;
+	}
+	const FTransform Frame = Chassis->GetComponentTransform();
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (TActorIterator<ALICharacter> It(GetWorld()); It; ++It)
+	{
+		ALICharacter* Character = *It;
+		if (Character == Driver || Character->IsDead() || Character->GetSeatedVehicle())
+		{
+			continue;
+		}
+		const FVector Local = Frame.InverseTransformPosition(Character->GetActorLocation());
+		if (FMath::Abs(Local.X) > BoxExtent.X + 70.f || FMath::Abs(Local.Y) > BoxExtent.Y + 70.f || FMath::Abs(Local.Z) > BoxExtent.Z + 160.f)
+		{
+			continue;
+		}
+		if (FVector::DotProduct(Character->GetActorLocation() - GetActorLocation(), Velocity) <= 0.f)
+		{
+			continue; // behind: we are driving away from them
+		}
+		if (const double* Last = RecentlyLaunched.Find(Character); Last && Now - *Last < 2.0)
+		{
+			continue;
+		}
+		RecentlyLaunched.Add(Character, Now);
+		const FVector Away = (Character->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		Character->LaunchCharacter(Velocity * 1.1f + Away * 300.f + FVector(0.f, 0.f, 600.f + Kmh * 12.f), true, true);
+		Character->MulticastPlayAction(ELICharacterAction::HitReact);
+		LIChaos::Report(this, ELIMoment::PlayerLaunched, DriverName, LIChaos::PlayerNameOf(Character));
+	}
+}
+
 void ALIVehicle::UpdateCamera(float DeltaSeconds)
 {
 	UWorld* World = GetWorld();
@@ -1293,6 +1435,19 @@ void ALIVehicle::UpdateCamera(float DeltaSeconds)
 	const FRotator Target(-12.f + LookPitchOffset, Heading + LookYawOffset, 0.f);
 	CameraBoom->SetWorldRotation(FMath::RInterpTo(CameraBoom->GetComponentRotation(), Target, DeltaSeconds, 4.f));
 	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, CameraDistance * CameraZoom, DeltaSeconds, 6.f);
+
+	// A crash jolts the view and settles within half a second.
+	if (CrashShake > 0.1f)
+	{
+		const float T = World->GetTimeSeconds();
+		CameraBoom->SocketOffset = FVector(0.f, FMath::Sin(T * 61.f) * CrashShake, FMath::Sin(T * 47.f + 1.3f) * CrashShake * 0.7f);
+		CrashShake = FMath::FInterpTo(CrashShake, 0.f, DeltaSeconds, 6.f);
+	}
+	else if (!CameraBoom->SocketOffset.IsZero())
+	{
+		CameraBoom->SocketOffset = FVector::ZeroVector;
+		CrashShake = 0.f;
+	}
 
 	// A wider view at speed sells the motion.
 	const float SpeedAlpha = FMath::Clamp(FMath::Abs(GetSpeedKmh()) / 90.f, 0.f, 1.f);
@@ -1337,51 +1492,11 @@ float ALIVehicle::GetRestGroundZ() const
 	return Ground;
 }
 
-FString ALIVehicle::DevDescribeForArt() const
-{
-	FString Out = FString::Printf(TEXT("{\"class\": \"%s\", \"art\": \"%s\", \"extent\": [%.1f, %.1f, %.1f], \"ground\": %.1f, \"wheels\": ["),
-		*GetClass()->GetName(), *ArtModelName, BoxExtent.X, BoxExtent.Y, BoxExtent.Z, GetRestGroundZ());
-	for (int32 Index = 0; Index < Wheels.Num(); ++Index)
-	{
-		const FLIVehicleWheel& Wheel = Wheels[Index];
-		const FVector Center = Wheel.MountPoint - FVector(0.f, 0.f, (1.f - RestCompression) * SuspensionLength);
-		Out += FString::Printf(TEXT("%s{\"center\": [%.1f, %.1f, %.1f], \"radius\": %.1f, \"width\": %.1f, \"steers\": %s}"),
-			Index ? TEXT(", ") : TEXT(""), Center.X, Center.Y, Center.Z, Wheel.Radius, Wheel.Width, Wheel.bSteers ? TEXT("true") : TEXT("false"));
-	}
-	return Out + TEXT("]}");
-}
-
 void ALIVehicle::ApplyImportedModel()
 {
-	// Own Blender model first: built in chassis space, so no turning, scaling or fitting.
-	bool bArt = false;
-	UStaticMesh* Model = nullptr;
+	UStaticMesh* Model = ULIVisualAssets::LoadOptional<UStaticMesh>(ModelMesh);
 	TArray<UStaticMesh*> WheelModels;
-	if (!ArtModelName.IsEmpty())
-	{
-		auto ArtPath = [this](const FString& Part)
-		{
-			return FSoftObjectPath(FString::Printf(TEXT("/Game/Art/Vehicles/SM_%s_%s.SM_%s_%s"), *ArtModelName, *Part, *ArtModelName, *Part));
-		};
-		Model = ULIVisualAssets::LoadOptional<UStaticMesh>(ArtPath(TEXT("Body")));
-		for (int32 Index = 0; Model && Index < ArtWheelCount; ++Index)
-		{
-			if (UStaticMesh* WheelModel = ULIVisualAssets::LoadOptional<UStaticMesh>(ArtPath(FString::Printf(TEXT("Wheel%d"), Index))))
-			{
-				WheelModels.Add(WheelModel);
-			}
-		}
-		bArt = Model != nullptr;
-	}
-	if (!bArt)
-	{
-		Model = ULIVisualAssets::LoadOptional<UStaticMesh>(ModelMesh);
-	}
-	if (bArt)
-	{
-		// already loaded above
-	}
-	else if (Model)
+	if (Model)
 	{
 		for (const FSoftObjectPath& Path : ModelWheelMeshes)
 		{
@@ -1410,16 +1525,16 @@ void ALIVehicle::ApplyImportedModel()
 	ModelComponent->SetStaticMesh(Model);
 
 	// Fit: turn the front to +X, scale to the length, centre it and stand it on the wheels' ground line.
-	const FRotator Turn(0.f, bArt ? 0.f : ModelYaw, 0.f);
+	const FRotator Turn(0.f, ModelYaw, 0.f);
 	FBox Bounds = Model->GetBoundingBox().TransformBy(FTransform(Turn));
 	for (const UStaticMesh* WheelModel : WheelModels)
 	{
 		Bounds += WheelModel->GetBoundingBox().TransformBy(FTransform(Turn)); // fit the whole vehicle, wheels included
 	}
 	const float Length = FMath::Max(Bounds.GetSize().X, 1.f);
-	const float Scale = bArt ? 1.f : (ModelLength > 0.f ? ModelLength : BoxExtent.X * 2.f) / Length;
+	const float Scale = (ModelLength > 0.f ? ModelLength : BoxExtent.X * 2.f) / Length;
 	const FVector Center = Bounds.GetCenter();
-	const FVector Location = bArt ? FVector::ZeroVector : FVector(
+	const FVector Location(
 		ModelOffset.X - Center.X * Scale,
 		ModelOffset.Y - Center.Y * Scale,
 		GetRestGroundZ() + ModelOffset.Z - Bounds.Min.Z * Scale);
@@ -1541,8 +1656,6 @@ ALIPickupTruck::ALIPickupTruck()
 	ModelYaw = -90.f;
 	ModelLength = 490.f;
 	UseModelParts(TEXT("Pickup"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
-	ArtModelName = TEXT("Pickup"); // own cartoon model (Tools/Blender/make_vehicles.py) when imported
-	ArtWheelCount = 4;
 
 	auto MakeWheel = [](const FVector& Mount, bool bFront)
 	{
@@ -1678,8 +1791,6 @@ ALIBulldozer::ALIBulldozer()
 	ModelYaw = -90.f;
 	ModelLength = 520.f;
 	UseModelParts(TEXT("Bulldozer"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
-	ArtModelName = TEXT("Bulldozer"); // own cartoon model (Tools/Blender/make_vehicles.py) when imported
-	ArtWheelCount = 4;
 
 	// Hidden road wheels under the tracks (ground line at -100).
 	Wheels =
@@ -1725,8 +1836,6 @@ ALIBuggy::ALIBuggy()
 	ModelYaw = 180.f; // the model's nose points along -X
 	ModelLength = 360.f;
 	UseModelParts(TEXT("Buggy"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
-	ArtModelName = TEXT("Buggy"); // own cartoon model (Tools/Blender/make_vehicles.py) when imported
-	ArtWheelCount = 4;
 
 	// Ground line at -73.
 	Wheels =
@@ -1764,8 +1873,6 @@ ALIOffroader::ALIOffroader()
 	ModelYaw = -90.f;
 	ModelLength = 470.f;
 	UseModelParts(TEXT("SUV"), 4); // body + 4 spinning wheels (Tools/VehicleModels/split_wheels.py)
-	ArtModelName = TEXT("Offroader"); // own cartoon model (Tools/Blender/make_vehicles.py) when imported
-	ArtWheelCount = 4;
 
 	// Ground line at -95.
 	Wheels =
@@ -1778,3 +1885,29 @@ ALIOffroader::ALIOffroader()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+void ALIVehicle::UpdateEngineSound(float DeltaSeconds)
+{
+	if (!EngineAudio)
+	{
+		return;
+	}
+	// Running while someone is at the wheel. Revs follow road speed, the note gets louder and rougher on the throttle.
+	const bool bRunning = Driver != nullptr;
+	if (bRunning && !EngineAudio->IsPlaying())
+	{
+		EngineAudio->FadeIn(0.4f, 0.5f);
+	}
+	else if (!bRunning && EngineAudio->IsPlaying() && !EngineAudio->bIsFadingOut)
+	{
+		EngineAudio->FadeOut(0.6f, 0.f);
+	}
+	if (!bRunning)
+	{
+		return;
+	}
+	EngineLoad = FMath::FInterpTo(EngineLoad, FMath::Abs(ThrottleInput), DeltaSeconds, 4.f);
+	const float Revs = FMath::Clamp(FMath::Abs(GetSpeedKmh()) / FMath::Max(MaxSpeedKmh, 10.f), 0.f, 1.f);
+	EngineAudio->SetPitchMultiplier(0.75f + Revs * 1.15f + EngineLoad * 0.2f);
+	EngineAudio->SetVolumeMultiplier(0.45f + EngineLoad * 0.45f);
+}

@@ -24,7 +24,11 @@ public class LostIsland : ModuleRules
 			"AnimGraphRuntime",        // UKismetAnimationLibrary (ULIAnimInstance)
 			"ProceduralMeshComponent", // island terrain (ALIIslandGenerator)
 			"CoreOnline",              // FUniqueNetIdWrapper::ToString (ULISaveSubsystem player keys)
-			"AssetRegistry"            // finds a MetaHuman blueprint under /Game/MetaHumans (ALICharacter)
+			"AssetRegistry",           // finds a MetaHuman blueprint under /Game/MetaHumans (ALICharacter)
+			"Slate",                   // the co-op window (Core/LICoop.cpp)
+			"SlateCore",
+			"Sockets",                 // this machine's LAN address for the co-op window
+			"EngineSettings"           // UGameMapsSettings: where a friend goes back to after leaving
 		});
 
 		// Editor builds only: the realistic materials (vertex colour, water) are built at runtime with the

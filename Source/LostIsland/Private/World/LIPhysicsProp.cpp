@@ -3,6 +3,10 @@
 #include "World/LIPhysicsProp.h"
 
 #include "Visuals/LILowPolyMesh.h"
+#include "Vehicles/LIVehicle.h"
+#include "World/LIDebris.h"
+#include "Audio/LIAudio.h"
+#include "Core/LIChaos.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -101,6 +105,8 @@ void ALIPhysicsProp::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(ALIPhysicsProp, Type, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(ALIPhysicsProp, Variant, COND_InitialOnly);
+	DOREPLIFETIME(ALIPhysicsProp, bBroken);
+	DOREPLIFETIME(ALIPhysicsProp, BreakVelocity);
 }
 
 void ALIPhysicsProp::Setup(ELIPropType InType, int32 InVariant)
@@ -139,6 +145,9 @@ void ALIPhysicsProp::BeginPlay()
 		// Clients follow the replicated movement (the engine turns their simulation on to match).
 		Body->SetSimulatePhysics(true);
 	}
+	// Hits on every machine: the impact sounds are local; only the server decides that a crate breaks.
+	Body->SetNotifyRigidBodyCollision(true);
+	Body->OnComponentHit.AddDynamic(this, &ALIPhysicsProp::OnBodyHit);
 }
 
 void ALIPhysicsProp::ApplyType()
@@ -308,5 +317,108 @@ void ALIPhysicsPropRound::ShapeBody()
 	if (UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Body))
 	{
 		Capsule->SetCapsuleSize(BaleRadius, BaleHalfLength);
+	}
+}
+
+void ALIPhysicsProp::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (bBroken || !Body || GetGameTimeSinceCreation() < 2.f) // let a fresh stack settle first
+	{
+		return;
+	}
+	// How hard the knock was: the change of speed it gave the prop, or a vehicle ramming it.
+	const float DeltaV = NormalImpulse.Size() / FMath::Max(Body->GetMass(), 1.f);
+	PlayImpactSound(DeltaV, Hit.ImpactPoint);
+	const ALIVehicle* Vehicle = Cast<ALIVehicle>(OtherActor);
+
+	// Chaos physics: rammed bales, barrels and cones do not just slide away, they leap into the air and tumble.
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (HasAuthority() && Vehicle && Type != ELIPropType::Crate && Now - LastPopTime > 1.f && LIChaos::IsOn(this))
+	{
+		const float Kmh = FMath::Abs(Vehicle->GetSpeedKmh());
+		if (Kmh > 15.f)
+		{
+			LastPopTime = Now;
+			Body->AddImpulse(Vehicle->GetVelocity() * 0.6f + FVector(0.f, 0.f, 350.f + Kmh * 14.f), NAME_None, /*bVelChange*/ true);
+			Body->AddAngularImpulseInDegrees(FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 420.f,
+				NAME_None, /*bVelChange*/ true);
+			if (Type == ELIPropType::HayBale && Kmh > 25.f)
+			{
+				LIChaos::Report(this, ELIMoment::BaleLaunched, LIChaos::PlayerNameOf(Vehicle));
+			}
+		}
+	}
+
+	if (!HasAuthority() || Type != ELIPropType::Crate)
+	{
+		return;
+	}
+	if (DeltaV < CrateBreakSpeed && !(Vehicle && Vehicle->GetSpeedKmh() > 18.f))
+	{
+		return;
+	}
+	bBroken = true;
+	BreakVelocity = OtherComp && OtherComp->IsSimulatingPhysics() ? OtherComp->GetPhysicsLinearVelocity() : Body->GetPhysicsLinearVelocity();
+	ShowBroken();
+	SetLifeSpan(2.f); // gone for everyone; the planks are local and fade on their own
+}
+
+void ALIPhysicsProp::Shove(const FVector& VelocityChange)
+{
+	if (!HasAuthority() || bBroken || !Body || !Body->IsSimulatingPhysics())
+	{
+		return;
+	}
+	Body->AddImpulse(VelocityChange, NAME_None, /*bVelChange*/ true);
+	Body->AddAngularImpulseInDegrees(FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 300.f,
+		NAME_None, /*bVelChange*/ true);
+	LastPopTime = GetWorld()->GetTimeSeconds();
+}
+
+void ALIPhysicsProp::PlayImpactSound(float DeltaV, const FVector& Where)
+{
+	// Only knocks you would hear: a real bump, not resting contact or a slow roll; at most a few per second.
+	constexpr float MinSpeed = 110.f; // cm/s change of speed
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (DeltaV < MinSpeed || Now - LastImpactSoundTime < 0.12f)
+	{
+		return;
+	}
+	LastImpactSoundTime = Now;
+	const float Strength = FMath::Clamp((DeltaV - MinSpeed) / 650.f, 0.f, 1.f);
+	const TCHAR* Sound = Type == ELIPropType::Barrel ? TEXT("impact_metal") : Type == ELIPropType::Cone ? TEXT("impact_plastic")
+		: Type == ELIPropType::HayBale ? TEXT("impact_hay") : TEXT("impact_wood");
+	// Soft knocks are quieter and a touch higher; hard ones full and deep.
+	LIAudio::PlayAt(this, Sound, Where.IsNearlyZero() ? GetActorLocation() : Where, FMath::Lerp(0.18f, 1.f, Strength),
+		FMath::Lerp(1.12f, 0.92f, Strength) * FMath::FRandRange(0.94f, 1.06f), 2800.f);
+}
+
+void ALIPhysicsProp::ShowBroken()
+{
+	if (!Body || Body->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+	{
+		return; // already shown
+	}
+	Body->SetSimulatePhysics(false);
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	if (Visual)
+	{
+		Visual->SetVisibility(false);
+	}
+	if (ArtMesh)
+	{
+		ArtMesh->SetVisibility(false);
+	}
+	LIAudio::PlayAt(this, TEXT("wood_smash"), Body->GetComponentLocation(), 0.9f, FMath::FRandRange(1.0f, 1.2f), 4000.f);
+	// Planks burst out from the crate and carry on the way the hit went.
+	const FTransform Frame = Body->GetComponentTransform();
+	const FVector Push = FVector(BreakVelocity) * 0.45f;
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		const FVector Local(FMath::FRandRange(-30.f, 30.f), FMath::FRandRange(-30.f, 30.f), FMath::FRandRange(-25.f, 30.f));
+		const FVector Out = Frame.TransformVector(Local).GetSafeNormal();
+		const FRotator Rotation = Frame.Rotator() + FRotator(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(0.f, 180.f), FMath::FRandRange(-60.f, 60.f));
+		ALIDebris::Spawn(GetWorld(), TEXT("Plank"), FTransform(Rotation, Frame.TransformPosition(Local)), FVector(76.f, 24.f, 4.f),
+			FLinearColor(0.66f, 0.48f, 0.27f), Push + Out * FMath::FRandRange(200.f, 380.f) + FVector(0.f, 0.f, 260.f), 3.f, 6.f);
 	}
 }

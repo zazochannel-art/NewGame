@@ -29,6 +29,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
+#include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "LISave"
 
@@ -466,6 +467,28 @@ void ULISaveSubsystem::ApplyWorldState()
 
 	UE_LOG(LogLostIsland, Log, TEXT("Restored world: day %d %.1fh, %d structure(s), %d gathered node(s), wreck searches %d."),
 		PendingSave->Day, PendingSave->Hours, PendingSave->Structures.Num(), RestoredNodes, PendingSave->CrashSiteSearchesLeft);
+}
+
+bool ULISaveSubsystem::ReopenWorld(const FString& Options)
+{
+	UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
+	const ALIGameMode* GameMode = World ? World->GetAuthGameMode<ALIGameMode>() : nullptr;
+	if (!GameMode || !SaveCurrentGame())
+	{
+		return false;
+	}
+	// SaveCurrentGame keeps the fresh save in PendingSave: apply that one (the file is still being written).
+	PendingIntent = EPendingIntent::Load;
+
+	FString FullOptions = Options;
+	if (!GameMode->IsValleyWorld())
+	{
+		FullOptions += FullOptions.IsEmpty() ? TEXT("World=Island") : TEXT("?World=Island");
+	}
+	const FString MapPath = UWorld::RemovePIEPrefix(World->GetPackage()->GetName());
+	UE_LOG(LogLostIsland, Log, TEXT("Reopening %s with options '%s'."), *MapPath, *FullOptions);
+	UGameplayStatics::OpenLevel(World, FName(*MapPath), true, FullOptions);
+	return true;
 }
 
 bool ULISaveSubsystem::LoadAndRestart()

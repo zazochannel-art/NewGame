@@ -87,6 +87,41 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Type)
 	int32 Variant = 0;
 
+	// Every prop knocks, clangs or thuds when it hits something; crates also smash into planks when hit hard enough.
+	UFUNCTION()
+	void OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+
+	UFUNCTION()
+	void OnRep_Broken() { ShowBroken(); }
+
+	/** Knock, clang or thud for a hit that changed the prop's speed by DeltaV (cm/s); local, rate-limited. */
+	void PlayImpactSound(float DeltaV, const FVector& Where);
+
+	/** Hides the crate and throws its planks (every machine, locally). */
+	void ShowBroken();
+
+	UPROPERTY(ReplicatedUsing = OnRep_Broken)
+	bool bBroken = false;
+
+	/** Velocity of whatever smashed it, for the planks. */
+	UPROPERTY(Replicated)
+	FVector_NetQuantize BreakVelocity = FVector::ZeroVector;
+
+	/** Game time of the last impact sound, so a rolling or sliding prop does not machine-gun them. */
+	float LastImpactSoundTime = -1.f;
+
+	/** Chaos physics: when a vehicle last popped it into the air (once a second at most). */
+	float LastPopTime = -10.f;
+
+public:
+	/** Relative speed (cm/s) above which a crate breaks. */
+	static constexpr float CrateBreakSpeed = 450.f;
+	bool IsBroken() const { return bBroken; }
+
+	/** Server: give it a push (a change of velocity in cm/s) with a random tumble. The V shove. */
+	void Shove(const FVector& VelocityChange);
+	ELIPropType GetType() const { return Type; }
+
 };
 
 /** Crates, pallets, traffic cones: a box. */

@@ -41,6 +41,9 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
 #include "Materials/MaterialExpressionCameraPositionWS.h"
+#include "Materials/MaterialExpressionCameraVectorWS.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
 #endif
 
 /**
@@ -591,6 +594,112 @@ return saturate(edge + band * 1.4);
 			return nullptr;
 		}
 
+		// No visible tiling: the same textures again at a larger, unrelated scale (x 1/3.4), mixed in a little up close
+		// and more with distance, so a field or hillside never shows a repeating grid.
+		UMaterialExpressionTextureCoordinate* FarUV = AddExpression<UMaterialExpressionTextureCoordinate>(Material, -1400, -1500);
+		UMaterialExpressionPixelDepth* Depth = AddExpression<UMaterialExpressionPixelDepth>(Material, -1100, -1600);
+		UMaterialExpressionCustom* Mix = AddExpression<UMaterialExpressionCustom>(Material, -600, -1200);
+		if (FarUV && Depth && Mix)
+		{
+			FarUV->UTiling = Tiling / 3.4f;
+			FarUV->VTiling = Tiling / 3.4f;
+			UMaterialExpression* FarSamples[4];
+			bool bFar = true;
+			for (int32 Index = 0; Index < 4 && bFar; ++Index)
+			{
+				FarSamples[Index] = AddTextureSample(Material, Colors[Index], FarUV, -1100, -1500 - Index * 250);
+				bFar = FarSamples[Index] != nullptr;
+			}
+			UMaterialExpression* FarColor = bFar ? BlendByVertexColor(Material, VertexColor, FarSamples, -800, -1400) : nullptr;
+			if (FarColor)
+			{
+				Mix->Description = TEXT("LI anti-tiling");
+				Mix->OutputType = CMOT_Float3;
+				Mix->Code = TEXT("return lerp(Near, Far, 0.25 + 0.5 * saturate((D - 800.0) / 6000.0));");
+				Mix->Inputs.Reset();
+				for (const TPair<const TCHAR*, UMaterialExpression*>& Pin : { TPair<const TCHAR*, UMaterialExpression*>(TEXT("Near"), BaseColor),
+					TPair<const TCHAR*, UMaterialExpression*>(TEXT("Far"), FarColor), TPair<const TCHAR*, UMaterialExpression*>(TEXT("D"), Depth) })
+				{
+					FCustomInput Input;
+					Input.InputName = Pin.Key;
+					Input.Input.Connect(0, Pin.Value);
+					Mix->Inputs.Add(Input);
+				}
+				BaseColor = Mix;
+			}
+		}
+
+		// Gravel and mud laid over the base grounds by the mesh's UV1 weights (x = gravel, y = mud), each with its own
+		// relief and roughness: dusty matte gravel, mud glossy where it is wet (its darkest parts).
+		UMaterialExpression* Roughness = AddScalar(Material, 0.9f, -300, 300);
+		{
+			UTexture* GravelD = ULIVisualAssets::LoadOptional<UTexture>(Assets.GravelColorTexture);
+			UTexture* GravelN = ULIVisualAssets::LoadOptional<UTexture>(Assets.GravelNormalTexture);
+			UTexture* MudD = ULIVisualAssets::LoadOptional<UTexture>(Assets.MudColorTexture);
+			UTexture* MudN = ULIVisualAssets::LoadOptional<UTexture>(Assets.MudNormalTexture);
+			UMaterialExpressionTextureCoordinate* Weights = AddExpression<UMaterialExpressionTextureCoordinate>(Material, -1400, 1700);
+			UMaterialExpressionCustom* Overlay = AddExpression<UMaterialExpressionCustom>(Material, -500, 1500);
+			UMaterialExpression* Samples[4] = {
+				GravelD ? AddTextureSample(Material, GravelD, UV, -1100, 1500) : nullptr,
+				GravelN ? AddTextureSample(Material, GravelN, UV, -1100, 1750) : nullptr,
+				MudD ? AddTextureSample(Material, MudD, UV, -1100, 2000) : nullptr,
+				MudN ? AddTextureSample(Material, MudN, UV, -1100, 2250) : nullptr };
+			if (Weights && Overlay && Samples[0] && Samples[1] && Samples[2] && Samples[3])
+			{
+				Weights->CoordinateIndex = 1;
+				Overlay->Description = TEXT("LI gravel and mud");
+				Overlay->OutputType = CMOT_Float3;
+				Overlay->Code = TEXT(R"HLSL(
+float g = saturate(W.x);
+float m = saturate(W.y);
+/* sharpen the edge of a patch with the texture itself: stones poke out first, mud fills hollows first */
+float gl = dot(GD, float3(0.33, 0.33, 0.33));
+float ml = dot(MD, float3(0.33, 0.33, 0.33));
+g = saturate((g - 0.5) * 2.2 + 0.5 + (gl - 0.5) * 1.2 * (1.0 - abs(g * 2.0 - 1.0)));
+m = saturate((m - 0.5) * 2.2 + 0.5 + (0.32 - ml) * 2.0 * (1.0 - abs(m * 2.0 - 1.0)));
+float3 c = lerp(lerp(C, GD, g), MD, m);
+Nout = normalize(lerp(lerp(N, GN, g), MN, m));  /* samples are already unpacked normals */
+float wet = saturate((0.30 - ml) * 6.0);
+Rough = lerp(lerp(0.9, 0.86, g), lerp(0.78, 0.38, wet), m);
+return c;
+)HLSL");
+				Overlay->Inputs.Reset();
+				const TPair<const TCHAR*, UMaterialExpression*> Pins[] = {
+					{ TEXT("C"), BaseColor }, { TEXT("N"), Normal }, { TEXT("W"), Weights },
+					{ TEXT("GD"), Samples[0] }, { TEXT("GN"), Samples[1] }, { TEXT("MD"), Samples[2] }, { TEXT("MN"), Samples[3] } };
+				for (const TPair<const TCHAR*, UMaterialExpression*>& Pin : Pins)
+				{
+					FCustomInput Input;
+					Input.InputName = Pin.Key;
+					Input.Input.Connect(0, Pin.Value);
+					Overlay->Inputs.Add(Input);
+				}
+				Overlay->AdditionalOutputs.Reset();
+				for (const TCHAR* Name : { TEXT("Nout"), TEXT("Rough") })
+				{
+					FCustomOutput Out;
+					Out.OutputName = Name;
+					Out.OutputType = FCString::Strcmp(Name, TEXT("Nout")) == 0 ? CMOT_Float3 : CMOT_Float1;
+					Overlay->AdditionalOutputs.Add(Out);
+				}
+				Overlay->RebuildOutputs();
+				BaseColor = Overlay;
+				// Additional outputs follow the main one: 1 = Nout, 2 = Rough. Wrapped in pass-through nodes so the
+				// property connections below can keep using output 0.
+				UMaterialExpressionMultiply* NormalOut = AddExpression<UMaterialExpressionMultiply>(Material, -300, 1500);
+				UMaterialExpressionMultiply* RoughOut = AddExpression<UMaterialExpressionMultiply>(Material, -300, 1650);
+				if (NormalOut && RoughOut)
+				{
+					NormalOut->A.Connect(1, Overlay);
+					NormalOut->ConstB = 1.f;
+					RoughOut->A.Connect(2, Overlay);
+					RoughOut->ConstB = 1.f;
+					Normal = NormalOut;
+					Roughness = RoughOut;
+				}
+			}
+		}
+
 		// Break up tiling with a large, slow brightness variation.
 		if (UTexture* Macro = ULIVisualAssets::LoadOptional<UTexture>(Assets.MacroVariationTexture))
 		{
@@ -613,7 +722,6 @@ return saturate(edge + band * 1.4);
 			}
 		}
 
-		UMaterialExpressionConstant* Roughness = AddScalar(Material, 0.9f, -300, 300);
 		UMaterialExpressionConstant* Specular = AddScalar(Material, 0.25f, -300, 400);
 		bool bOk = Roughness && Specular;
 		bOk = bOk && LIMaterialGraph::ConnectMaterialProperty(BaseColor, TEXT(""), MP_BaseColor);
@@ -696,7 +804,70 @@ return lerp(Color.rgb, Color.rgb * 0.22, edge * 0.85);
 		LIMaterialGraph::RecompileMaterial(Material);
 		return Material;
 	}
+
+	/**
+	 * Dust and pollen motes: unlit, additive, soft round glow on a small sphere (bright in the middle, gone at the rim),
+	 * faded out right at the camera and in the distance. Brightness (a parameter) follows the daylight.
+	 */
+	UMaterial* BuildDustMaterial()
+	{
+		UMaterial* Material = NewTransientMaterial(TEXT("M_LI_Dust"));
+		Material->BlendMode = BLEND_Additive;
+		Material->SetShadingModel(MSM_Unlit);
+		Material->bUsedWithInstancedStaticMeshes = true;
+		UMaterialExpressionVertexNormalWS* Normal = AddExpression<UMaterialExpressionVertexNormalWS>(Material, -900, 0);
+		UMaterialExpressionCameraVectorWS* View = AddExpression<UMaterialExpressionCameraVectorWS>(Material, -900, 100);
+		UMaterialExpressionPixelDepth* Depth = AddExpression<UMaterialExpressionPixelDepth>(Material, -900, 200);
+		UMaterialExpressionScalarParameter* Brightness = AddExpression<UMaterialExpressionScalarParameter>(Material, -900, 300);
+		UMaterialExpressionCustom* Glow = AddExpression<UMaterialExpressionCustom>(Material, -500, 100);
+		if (!Normal || !View || !Depth || !Brightness || !Glow)
+		{
+			return nullptr;
+		}
+		Brightness->ParameterName = TEXT("Brightness");
+		Brightness->DefaultValue = 1.f;
+		Glow->Description = TEXT("LI dust mote");
+		Glow->OutputType = CMOT_Float3;
+		Glow->Code = TEXT(R"HLSL(
+float f = saturate(dot(normalize(N), normalize(V)));
+f = f * f * f * f;
+float fade = saturate((D - 40.0) / 160.0) * (1.0 - saturate((D - 400.0) / 450.0));
+return float3(1.0, 0.9, 0.72) * (0.35 * f * fade * B);
+)HLSL");
+		Glow->Inputs.Reset();
+		const TPair<const TCHAR*, UMaterialExpression*> Pins[] = { { TEXT("N"), Normal }, { TEXT("V"), View }, { TEXT("D"), Depth }, { TEXT("B"), Brightness } };
+		for (const TPair<const TCHAR*, UMaterialExpression*>& Pin : Pins)
+		{
+			FCustomInput Input;
+			Input.InputName = Pin.Key;
+			Input.Input.Connect(0, Pin.Value);
+			Glow->Inputs.Add(Input);
+		}
+		if (!LIMaterialGraph::ConnectMaterialProperty(Glow, TEXT(""), MP_EmissiveColor))
+		{
+			return nullptr;
+		}
+		LIMaterialGraph::RecompileMaterial(Material);
+		return Material;
+	}
 #endif // WITH_EDITOR
+}
+
+UMaterialInterface* LIGetDustMaterial()
+{
+#if WITH_EDITOR
+	static TWeakObjectPtr<UMaterial> Cached;
+	static bool bTried = false;
+	if (!bTried)
+	{
+		bTried = true;
+		Cached = BuildDustMaterial();
+		UE_LOG(LogLostIsland, Log, TEXT("Dust material %s."), Cached.IsValid() ? TEXT("built") : TEXT("unavailable"));
+	}
+	return Cached.Get();
+#else
+	return nullptr;
+#endif
 }
 
 UMaterialInterface* LIGetOutlineMaterial()

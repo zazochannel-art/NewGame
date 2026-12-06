@@ -118,9 +118,17 @@ public:
 	 * dirt road: a loop around the valley plus a straight road through the yard. No wreck, crabs or boars.
 	 */
 	void SetValleyMode(bool bInValley) { bValley = bInValley; }
+	/** Slopes steeper than this show bare rock (the valley's slopes stay grassier than the island's). */
+	float GetRockSlopeNormalZ() const { return bValley ? FMath::Min(RockSlopeNormalZ, 0.6f) : RockSlopeNormalZ; }
 
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Island")
 	bool IsValley() const { return bValley; }
+
+	/**
+	 * How the ground holds a tyre at a point: Grip multiplies tyre grip (1 = firm grass, roads a little more, sand and
+	 * mud much less) and Drag is extra rolling resistance as a fraction of the load (soft sand, mud, ploughed fields).
+	 */
+	void GetGroundTraction(const FVector2D& LocalXY, float NormalZ, float& OutGrip, float& OutDrag) const;
 
 	/** Valley only: 0..1, how much a point is on the road (1 = on it, fading out at the verges). */
 	float GetRoadWeight(const FVector2D& LocalXY) const;
@@ -219,6 +227,10 @@ protected:
 	/** Cosmetic ground cover (no collision): one instanced component per decoration kind (see ELIDecoration in the .cpp). */
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> DecorationComponents;
+
+	/** Cosmetic woods, thickets and rock outcrops on the slopes (instanced; not harvestable). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> BackdropComponents;
 
 	// ---------------- Valley ----------------
 	/** Height of the valley floor (well above the beach height, so the floor reads as grass, not sand). */
@@ -406,11 +418,11 @@ protected:
 
 	/** Multiplier on the amount of ground cover (1 = ~3 candidates per 3 m cell). Lower it on slow PCs. */
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Decoration", meta = (ClampMin = "0.0", ClampMax = "4.0"))
-	float DecorationDensity = 2.f;
+	float DecorationDensity = 3.5f;
 
 	/** Ground cover fades out beyond this distance from the camera. */
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Decoration", meta = (ClampMin = "1000.0", Units = "cm"))
-	float DecorationCullDistance = 7000.f;
+	float DecorationCullDistance = 9000.f;
 
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Decoration")
 	bool bGenerateClouds = true;
@@ -424,23 +436,23 @@ protected:
 
 	// ---------------- Look (post process) ----------------
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|Look", meta = (ClampMin = "0.0", ClampMax = "2.0"))
-	float LookSaturation = 1.3f;
+	float LookSaturation = 1.02f;
 
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|Look", meta = (ClampMin = "0.5", ClampMax = "2.0"))
-	float LookContrast = 0.95f;
+	float LookContrast = 1.06f;
 
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|Look", meta = (ClampMin = "0.0", ClampMax = "4.0"))
-	float LookBloomIntensity = 0.8f;
+	float LookBloomIntensity = 0.35f;
 
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|Look", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float LookVignetteIntensity = 0.15f;
+	float LookVignetteIntensity = 0.22f;
 
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|Look", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float LookAmbientOcclusion = 0.35f;
+	float LookAmbientOcclusion = 0.7f;
 
-	/** Dark cartoon outlines around silhouettes and hard edges (post-process). */
+	/** Dark cartoon outlines around silhouettes and hard edges (post-process). Off for the natural, realistic look. */
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|Look")
-	bool bCartoonOutline = true;
+	bool bCartoonOutline = false;
 
 	/** Use the built-in sun/sky/fog only if the level has no directional light of its own. */
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering")
@@ -455,7 +467,7 @@ protected:
 
 	/** Manual exposure compensation (EV) for the generated environment. Lower = darker. Tuned for SunIntensity 10 lux. */
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|DayNight")
-	float ExposureCompensation = -3.f;
+	float ExposureCompensation = -2.8f;
 
 	/**
 	 * Brightness of the visible sky and of the ambient light it casts (sky atmosphere luminance factor). The sun is
@@ -465,6 +477,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|DayNight", meta = (ClampMin = "1.0"))
 	float SkyBrightness = 8.f;
 
+	/** Sky light (ambient fill from the captured sky). Lower = deeper, more natural shade on the sides away from the sun. */
+	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|DayNight", meta = (ClampMin = "0.0"))
+	float SkyLightIntensity = 1.7f;
+
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|DayNight")
 	FLinearColor NoonColor = FLinearColor(1.f, 0.92f, 0.78f);
 
@@ -473,7 +489,7 @@ protected:
 
 	/** Extra white-balance temperature (K) at sunset: the whole picture turns golden, not only the sunlight. */
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|DayNight", meta = (ClampMin = "0.0"))
-	float GoldenHourWarmth = 2600.f;
+	float GoldenHourWarmth = 1800.f;
 
 	/** Sky brightness multiplier at night (1 = as bright as the day sky). */
 	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Rendering|DayNight", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -506,6 +522,8 @@ private:
 	/** Cosmetic layers built with the terrain on every machine. Heights = the terrain grid's vertex heights. */
 	void BuildShallowWater(const TArray<float>& Heights);
 	void BuildDecorations(const TArray<float>& Heights);
+	/** Instanced woods on the hillsides, thickets at their edges and rock outcrops on the steep ground. */
+	void BuildBackdrop(const TArray<float>& Heights);
 	void BuildClouds();
 
 	/** Realistic style: one smooth, vertex-coloured terrain section. Returns false if the material is unavailable. */
@@ -513,6 +531,8 @@ private:
 
 	/** Textured terrain: per-vertex blend weights (R grass, G rock, B sand, A forest floor), summing to 1. */
 	FLinearColor GetTerrainBlendWeights(const FVector2D& LocalXY, float Height, float NormalZ) const;
+	/** Textured terrain UV1: x = gravel (yard, track ruts, scree below rock), y = mud (wheel ruts, wet forest hollows). */
+	FVector2D GetTerrainOverlayWeights(const FVector2D& LocalXY, const FLinearColor& BaseWeights) const;
 
 	/** Exact height of the triangulated terrain surface (matches the mesh, unlike the smooth GetHeightAt). */
 	float GetMeshHeightAt(const TArray<float>& Heights, const FVector2D& LocalXY) const;
@@ -528,6 +548,10 @@ private:
 	/** Replicates with the seed (same bunch), so clients build the same world type. */
 	UPROPERTY(Replicated)
 	bool bValley = false;
+
+	/** Backdrop trees per hectare inside the hillside woods (cosmetic, instanced; 0 = none). */
+	UPROPERTY(EditAnywhere, Category = "LostIsland|Island|Decoration", meta = (ClampMin = "0.0"))
+	float BackdropTreeDensity = 350.f;
 
 	float GetValleyHeightAt(const FVector2D& LocalXY) const;
 	/** Valley floor without detail noise: what roads and the yard are flattened to. */

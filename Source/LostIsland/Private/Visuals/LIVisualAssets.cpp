@@ -21,6 +21,10 @@ ULIVisualAssets::ULIVisualAssets()
 	RockNormalTexture        = Texture(TEXT("T_LI_Rock_N"));
 	SandColorTexture         = Texture(TEXT("T_LI_Sand_D"));
 	SandNormalTexture        = Texture(TEXT("T_LI_Sand_N"));
+	GravelColorTexture       = Texture(TEXT("T_LI_Gravel_D"));
+	GravelNormalTexture      = Texture(TEXT("T_LI_Gravel_N"));
+	MudColorTexture          = Texture(TEXT("T_LI_Mud_D"));
+	MudNormalTexture         = Texture(TEXT("T_LI_Mud_N"));
 	MacroVariationTexture    = Texture(TEXT("T_LI_Macro"));
 	WaterNormalTexture       = Texture(TEXT("T_LI_Water_N"));
 

@@ -41,6 +41,8 @@ public:
 		InvertY,
 		FieldOfView,
 		ShowFps,
+		Coop,
+		ChaosPhysics,
 		SaveGame,
 		Quit,
 		Count

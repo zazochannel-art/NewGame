@@ -4,6 +4,7 @@
 
 #include "Core/LIPlayerController.h"
 #include "UI/LIGameSettings.h"
+#include "Core/LIGameState.h"
 #include "UI/LILocalization.h"
 
 #include "Engine/Canvas.h"
@@ -74,7 +75,7 @@ bool ULISettingsMenu::IsRowVisible(ERow Row) const
 
 bool ULISettingsMenu::HasValue(ERow Row) const
 {
-	return Row != ERow::Resume && Row != ERow::SaveGame && Row != ERow::Quit && Row != ERow::Count;
+	return Row != ERow::Resume && Row != ERow::Coop && Row != ERow::SaveGame && Row != ERow::Quit && Row != ERow::Count;
 }
 
 void ULISettingsMenu::MoveSelection(int32 Direction)
@@ -176,6 +177,13 @@ void ULISettingsMenu::ChangeValue(int32 Direction)
 		Game.bShowFps = !Game.bShowFps;
 		Game.Save();
 		break;
+	case ERow::ChaosPhysics:
+		if (Owner && Owner->HasAuthority())
+		{
+			const ALIGameState* GameState = Owner->GetWorld() ? Owner->GetWorld()->GetGameState<ALIGameState>() : nullptr;
+			Owner->LIChaosMode(GameState && GameState->IsChaosPhysics() ? 0 : 1);
+		}
+		break;
 	default:
 		break;
 	}
@@ -189,6 +197,12 @@ void ULISettingsMenu::Activate()
 		if (Owner)
 		{
 			Owner->SetSettingsMenuOpen(false);
+		}
+		break;
+	case ERow::Coop:
+		if (Owner)
+		{
+			Owner->OpenCoopPanel();
 		}
 		break;
 	case ERow::SaveGame:
@@ -237,6 +251,8 @@ FText ULISettingsMenu::GetRowLabel(ERow Row) const
 	case ERow::InvertY:          return LOCTEXT("InvertY", "Invert mouse Y");
 	case ERow::FieldOfView:      return LOCTEXT("FieldOfView", "Field of view");
 	case ERow::ShowFps:          return LOCTEXT("ShowFps", "Show FPS");
+	case ERow::Coop:             return LOCTEXT("Coop", "Co-op: host or join friends");
+	case ERow::ChaosPhysics:     return LOCTEXT("ChaosPhysics", "Chaos physics (host)");
 	case ERow::SaveGame:         return LOCTEXT("SaveGame", "Save game");
 	case ERow::Quit:             return LOCTEXT("Quit", "Quit to desktop");
 	default:                     return FText::GetEmpty();
@@ -292,6 +308,11 @@ FText ULISettingsMenu::GetRowValue(ERow Row) const
 		return FText::FromString(FString::Printf(TEXT("%d"), FMath::RoundToInt(Game.FieldOfView)));
 	case ERow::ShowFps:
 		return OnOff(Game.bShowFps);
+	case ERow::ChaosPhysics:
+	{
+		const ALIGameState* GameState = Owner && Owner->GetWorld() ? Owner->GetWorld()->GetGameState<ALIGameState>() : nullptr;
+		return GameState && GameState->IsChaosPhysics() ? LOCTEXT("ChaosOn", "On: flying cows") : LOCTEXT("ChaosOff", "Off: realistic");
+	}
 	default:
 		return FText::GetEmpty();
 	}
@@ -375,9 +396,10 @@ void ULISettingsMenu::Draw(AHUD* HUD, UCanvas* Canvas)
 	{
 		VisibleRows += IsRowVisible(static_cast<ERow>(Index)) ? 1 : 0;
 	}
-	const float RowHeight = 34.f;
+	// Rows tighten up on short screens (720p) so the whole menu fits.
+	const float RowHeight = FMath::Clamp((Canvas->ClipY - 20.f - (110.f + 4 * 26.f + 50.f)) / FMath::Max(1, VisibleRows), 26.f, 34.f);
 	const float PanelW = FMath::Min(760.f, Canvas->ClipX - 40.f);
-	const float PanelH = 110.f + VisibleRows * RowHeight + 3 * 26.f + 50.f;
+	const float PanelH = 110.f + VisibleRows * RowHeight + 4 * 26.f + 50.f;
 	const float PanelX = (Canvas->ClipX - PanelW) * 0.5f;
 	const float PanelY = FMath::Max(10.f, (Canvas->ClipY - PanelH) * 0.5f);
 	HUD->DrawRect(FLinearColor(0.06f, 0.07f, 0.08f, 0.92f), PanelX, PanelY, PanelW, PanelH);
@@ -413,6 +435,10 @@ void ULISettingsMenu::Draw(AHUD* HUD, UCanvas* Canvas)
 		else if (Row == ERow::MouseSensitivity)
 		{
 			DrawSection(LOCTEXT("SectionControls", "CONTROLS"));
+		}
+		else if (Row == ERow::Coop)
+		{
+			DrawSection(LOCTEXT("SectionCoop", "CO-OP"));
 		}
 		else if (Row == ERow::SaveGame || (Row == ERow::Quit && !IsRowVisible(ERow::SaveGame)))
 		{

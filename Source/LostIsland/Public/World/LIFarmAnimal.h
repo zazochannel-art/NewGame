@@ -4,11 +4,35 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Engine/NetSerialization.h"
 #include "LIFarmAnimal.generated.h"
 
 class UBoxComponent;
 class USceneComponent;
 class UStaticMeshComponent;
+
+/** One ballistic arc of a launched animal; a bounce starts a new one (Id changes). Clients fly it themselves. */
+USTRUCT()
+struct FLIAnimalFlight
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector_NetQuantize10 Start = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector_NetQuantize10 Velocity = FVector::ZeroVector;
+
+	/** Tumble, degrees per second (pitch, yaw, roll). */
+	UPROPERTY()
+	FVector_NetQuantize10 Spin = FVector::ZeroVector;
+
+	UPROPERTY()
+	uint8 Id = 0;
+
+	UPROPERTY()
+	bool bActive = false;
+};
 
 UENUM(BlueprintType)
 enum class ELIAnimalSpecies : uint8
@@ -43,6 +67,14 @@ public:
 	void Setup(ELIAnimalSpecies InSpecies, float InHomeRadius, int32 InSeed);
 
 	ELIAnimalSpecies GetSpecies() const { return Species; }
+
+	/**
+	 * Server: send the animal tumbling through the air with this velocity (cm/s); it bounces, lands, shakes it off.
+	 * By = the player who did it (for the feed). Used by vehicles that hit it and by the V shove.
+	 */
+	void Launch(const FVector& Velocity, const FString& By);
+
+	bool IsFlying() const { return Flight.bActive; }
 	bool IsFleeing() const { return FleeTime > 0.f; }
 
 	virtual void Tick(float DeltaSeconds) override;
@@ -70,7 +102,30 @@ private:
 	void BuildModel();
 	void ThinkServer(float DeltaSeconds);
 	void PickWanderTarget();
-	bool FindThreat(FVector& OutFrom, bool& bOutHit) const;
+	bool FindThreat(FVector& OutFrom, bool& bOutHit, const class ALIVehicle** OutHitBy = nullptr) const;
+
+	// ---- Flight (chaos physics) ----
+	UPROPERTY(ReplicatedUsing = OnRep_Flight)
+	FLIAnimalFlight Flight;
+
+	UFUNCTION()
+	void OnRep_Flight();
+
+	/** Every machine: move along the current arc. The server also bounces, lands and reports. */
+	void UpdateFlight(float DeltaSeconds);
+	void StartArc(const FVector& From, const FVector& Velocity, const FVector& Spin);
+	void Land(const FVector& Where);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastLaunchCry();
+
+	FVector FlyVelocity = FVector::ZeroVector;
+	FVector FlySpin = FVector::ZeroVector;
+	FVector FlightOrigin = FVector::ZeroVector;
+	FString LaunchedBy;
+	float FlightTime = 0.f;
+	int32 Bounces = 0;
+	bool bLocalFlying = false;
 	void AnimateModel(float DeltaSeconds);
 
 	UPROPERTY(VisibleAnywhere, Category = "Animal")
@@ -107,4 +162,7 @@ private:
 	float LegPhase = 0.f;
 	float PeckTimer = 0.f;
 	float PeckAmount = 0.f;
+	float CallTimer = 0.f;
+	bool bRunningLook = false;
+	void PlayCall(float Pitch);
 };

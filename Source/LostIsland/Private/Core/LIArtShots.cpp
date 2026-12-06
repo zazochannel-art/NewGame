@@ -14,7 +14,6 @@
 #include "TimerManager.h"
 #include "UnrealClient.h"
 #include "Vehicles/LIFuelPump.h"
-#include "Vehicles/LIVehicle.h"
 #include "World/LIFarmAnimal.h"
 
 void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
@@ -46,7 +45,7 @@ void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 	}
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
-		if (It->IsA<ALIGrainSilo>() || It->IsA<ALIMaterialDepot>() || It->IsA<ALIFuelPump>() || It->IsA<ALIVehicle>())
+		if (It->IsA<ALIGrainSilo>() || It->IsA<ALIMaterialDepot>() || It->IsA<ALIFuelPump>())
 		{
 			Shots->Targets.Add(*It);
 		}
@@ -61,6 +60,10 @@ void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 			Species.Add(It->GetSpecies());
 			Shots->Targets.Add(*It);
 		}
+	}
+	if (GetPawn()) // the castaway, from the front
+	{
+		Shots->Targets.Add(GetPawn());
 	}
 	Shots->Camera = World->SpawnActor<ACameraActor>(FVector::ZeroVector, FRotator::ZeroRotator);
 	if (MyHUD)
@@ -106,32 +109,18 @@ void ALIPlayerController::LIArtShots(int32 bQuitWhenDone)
 		}
 		FVector Origin, Extent;
 		Target->GetActorBounds(false, Origin, Extent);
+		if (Target->IsA<APawn>()) // its bounds take in the camera boom: frame the body itself
+		{
+			Origin = Target->GetActorLocation() + FVector(0.f, 0.f, 10.f);
+			Extent = FVector(40.f, 40.f, 95.f);
+		}
 		// Three-quarter view of the front (+X), a little from above.
 		const FVector Dir = Target->GetActorRotation().RotateVector(FRotator(18.f, 38.f, 0.f).Vector());
-		const float Distance = FMath::Max(Extent.Size(), Target->IsA<ALIFarmAnimal>() ? 60.f : 300.f) * 2.1f;
+		const float Distance = FMath::Max(Extent.Size(), (Target->IsA<ALIFarmAnimal>() || Target->IsA<APawn>()) ? 60.f : 300.f) * 2.1f;
 		const FVector Location = Origin + Dir * Distance;
 		Camera->SetActorLocationAndRotation(Location, (Origin - Location).Rotation());
 		SetViewTarget(Camera);
 		Shots->bShotPending = true;
 	}), 1.5f, true, 1.f);
-#endif
-}
-
-#include "Vehicles/LIFarmVehicles.h"
-#include "Misc/FileHelper.h"
-
-void ALIPlayerController::LIDumpVehicles()
-{
-#if !UE_BUILD_SHIPPING
-	const TArray<UClass*> Classes = { ALITractor::StaticClass(), ALIPickupTruck::StaticClass(), ALIOffroader::StaticClass(),
-		ALIBuggy::StaticClass(), ALIBulldozer::StaticClass(), ALIDumpTruck::StaticClass(), ALIGrainTrailer::StaticClass() };
-	TArray<FString> Lines;
-	for (UClass* Class : Classes)
-	{
-		Lines.Add(TEXT("  ") + Class->GetDefaultObject<ALIVehicle>()->DevDescribeForArt());
-	}
-	const FString Path = FPaths::ProjectDir() / TEXT("Tools/Blender/vehicles.json");
-	FFileHelper::SaveStringToFile(TEXT("[\n") + FString::Join(Lines, TEXT(",\n")) + TEXT("\n]\n"), *Path);
-	UE_LOG(LogLostIsland, Log, TEXT("LIDumpVehicles: %d vehicles -> %s"), Lines.Num(), *Path);
 #endif
 }

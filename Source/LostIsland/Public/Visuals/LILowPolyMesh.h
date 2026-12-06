@@ -30,6 +30,9 @@ LOSTISLAND_API UMaterialInterface* LIGetVertexColorMaterial();
 /** Translucent sea with depth colour, shoreline foam, a glossy surface and moving waves. Null in packaged builds. */
 LOSTISLAND_API UMaterialInterface* LIGetWaterMaterial();
 
+/** Additive, unlit dust and pollen motes (scalar parameter Brightness). Null in packaged builds. */
+LOSTISLAND_API UMaterialInterface* LIGetDustMaterial();
+
 /**
  * Photo-textured terrain (grass, forest floor, rock, sand) blended by vertex colour weights:
  * R = grass, G = rock, B = sand, A = forest floor. Null unless the textures in ULIVisualAssets exist

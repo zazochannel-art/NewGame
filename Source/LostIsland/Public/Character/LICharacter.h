@@ -185,8 +185,22 @@ protected:
 	void AttachRealCharacter();
 	static UClass* FindRealCharacterClass();
 
+	/** Hangs LOST ISLAND's own cartoon castaway (/Game/Art/Character, Tools/Blender/make_character.py) on the
+	 *  animated mannequin's bones, one rigid piece per bone, and hides the mannequin. False when the art is missing. */
+	bool AttachCartoonCharacter();
+
+	/** Dresses the animated mannequin as LOST ISLAND's survivor (/Game/Art/Character/SKM_Survivor, Tools/Character):
+	 *  a skinned mesh on the same skeleton that follows the mannequin's pose. False when the art is missing. */
+	bool AttachSurvivorCharacter();
+
+	UPROPERTY(Transient)
+	TObjectPtr<class USkeletalMeshComponent> SurvivorBody;
+
 	UPROPERTY(Transient)
 	TObjectPtr<class UChildActorComponent> RealCharacter;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UStaticMeshComponent>> CartoonParts;
 
 	UPROPERTY(ReplicatedUsing = OnRep_SeatedVehicle)
 	TObjectPtr<AActor> SeatedVehicle;
@@ -209,6 +223,13 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UCameraComponent> FollowCamera;
+
+	/** Co-op: the player's name floating above the head, seen by the others (never by the player). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<class UTextRenderComponent> NamePlate;
+
+	FString NamePlateText;
+	void UpdateNamePlate();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<ULIInteractionComponent> InteractionComponent;
@@ -355,6 +376,11 @@ protected:
 	float ZoomStep = 50.f;
 
 private:
+	// Footsteps (every machine, from the actual movement): grass, sand or gravel, wood.
+	void UpdateFootsteps(float DeltaSeconds);
+	float StepDistance = 0.f;
+	int32 StepCount = 0;
+
 	/** Builds the low-poly survivor and starts its animation timer (skipped when a skeletal mesh is assigned). */
 	void BuildBodyVisuals();
 	void UpdateBodyAnimation();

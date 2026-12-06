@@ -5,6 +5,7 @@
 // and logs one "LIGameTest: PASS|FAIL" line, so a run from the command line is easy to read back.
 
 #include "Core/LIPlayerController.h"
+#include "Audio/LIAudio.h"
 
 #include "Character/LICharacter.h"
 #include "Construction/LIConstruction.h"
@@ -27,6 +28,8 @@
 #include "Vehicles/LIVehicleDealer.h"
 #include "World/LICampfire.h"
 #include "World/LIFarmAnimal.h"
+#include "World/LIFence.h"
+#include "World/LIPhysicsProp.h"
 #include "World/LIIslandGenerator.h"
 
 #include "Components/BoxComponent.h"
@@ -74,6 +77,9 @@ namespace LIGameTestPrivate
 		TWeakObjectPtr<ALIVehicle> Refuelled;
 		TWeakObjectPtr<ALIConstructionSite> Site;
 		TWeakObjectPtr<ALIFarmAnimal> Animal;
+		TWeakObjectPtr<ALIFence> Fence;
+		TWeakObjectPtr<ALIPhysicsProp> Crate;
+		FVector SmashPoint = FVector::ZeroVector;
 		FVector AnimalStart = FVector::ZeroVector;
 		FVector LaneStart = FVector::ZeroVector;
 		FRotator LaneFacing = FRotator::ZeroRotator;
@@ -615,6 +621,127 @@ void ALIPlayerController::LIGameTest(int32 bQuitWhenDone, const FString& Mode)
 			Detail = FString::Printf(TEXT("%d animals, the cow ran %.0f cm (fleeing: %s)"), Run->Before, Moved,
 				Cow && Cow->IsFleeing() ? TEXT("yes") : TEXT("no"));
 			return Run->Before >= 13 && Moved > 150.f;
+		});
+
+		// ---- Fun physics: drive the pickup through the pasture fence, then into a crate ----
+		auto Ram = [Run, World, GetCharacter](const FVector& Aim, const FVector& Direction, float Back)
+		{
+			ALIPickupTruck* Pickup = First<ALIPickupTruck>(World);
+			if (!Pickup)
+			{
+				return false;
+			}
+			Park(Pickup, GroundAt(World, Aim - Direction * Back), Direction.Rotation());
+			if (ALICharacter* Character = GetCharacter())
+			{
+				Pickup->EnterVehicle(Character);
+			}
+			Pickup->GetChassis()->SetPhysicsLinearVelocity(Direction * 1100.f); // ~40 km/h
+			Pickup->DevSetInput(1.f, 0.f);
+			Run->SmashPoint = Aim;
+			Run->Refuelled = Pickup;
+			return true;
+		};
+		auto StopRam = [Run, GetOut]()
+		{
+			if (ALIVehicle* Pickup = Run->Refuelled.Get())
+			{
+				Pickup->DevSetInput(0.f, 0.f);
+			}
+			GetOut();
+		};
+		Add(TEXT("Smash the fence"), 2.5f, [Run, World, GetOut, Ram](FString& Detail)
+		{
+			GetOut();
+			ALIFence* Fence = First<ALIFence>(World);
+			Run->Fence = Fence;
+			// Out through the third bay of the north fence line, from inside the pasture (the brick depot blocks the road side;
+			// the last bay is too close to the east fence, which the pickup scrapes and glances off).
+			return Fence && Ram(Fence->GetActorLocation() + Fence->GetActorForwardVector() * (Fence->GetLength() - 320.f),
+				Fence->GetActorRightVector(), 700.f);
+		}, [Run, Shot, StopRam](FString& Detail)
+		{
+			ALIFence* Fence = Run->Fence.Get();
+			Shot(TEXT("fence_smashed"));
+			const ALIVehicle* Pickup = Run->Refuelled.Get();
+			const FVector PickupLocal = Fence && Pickup ? Fence->GetActorTransform().InverseTransformPosition(Pickup->GetActorLocation()) : FVector::ZeroVector;
+			const float PickupKmh = Pickup ? Pickup->GetSpeedKmh() : -1.f;
+			StopRam();
+			Detail = FString::Printf(TEXT("%d of %d bays broken (pickup at %s in fence space, %.0f km/h)"), Fence ? Fence->GetBrokenBayCount() : -1,
+				Fence ? Fence->GetBayCount() : 0, *PickupLocal.ToCompactString(), PickupKmh);
+			return Fence && Fence->GetBrokenBayCount() > 0;
+		});
+		// A still look at the gap while the rails are still lying about (the drive-through shot is all motion blur).
+		Add(TEXT("Fence photo"), 1.2f, [Run, StandAt](FString&)
+		{
+			StandAt(Run->SmashPoint + FVector(-420.f, -520.f, 0.f), Run->SmashPoint + FVector(0.f, 150.f, 0.f));
+			return true;
+		}, [Shot](FString&) { Shot(TEXT("fence_photo")); return true; });
+		Add(TEXT("Smash a crate"), 1.5f, [Run, World, GetOut, Ram](FString& Detail)
+		{
+			GetOut();
+			Run->Crate = nullptr;
+			for (TActorIterator<ALIPhysicsProp> It(World); It; ++It)
+			{
+				if (It->GetType() == ELIPropType::Crate && !It->IsBroken())
+				{
+					Run->Crate = *It;
+					break;
+				}
+			}
+			ALIPhysicsProp* Crate = Run->Crate.Get();
+			return Crate && Ram(Crate->GetActorLocation(), FVector(0.f, 1.f, 0.f), 800.f);
+		}, [Run, Shot, StopRam](FString& Detail)
+		{
+			Shot(TEXT("crate_smashed"));
+			StopRam();
+			const ALIPhysicsProp* Crate = Run->Crate.Get();
+			Detail = Crate ? FString::Printf(TEXT("crate broken: %s"), Crate->IsBroken() ? TEXT("yes") : TEXT("no")) : TEXT("crate broken and gone");
+			return !Crate || Crate->IsBroken();
+		});
+		Add(TEXT("Crate photo"), 1.f, [Run, StandAt](FString&)
+		{
+			StandAt(Run->SmashPoint + FVector(-380.f, -120.f, 0.f), Run->SmashPoint + FVector(0.f, 250.f, 0.f));
+			return true;
+		}, [Shot](FString&) { Shot(TEXT("crate_photo")); return true; });
+
+		// ---- Ground traction: the firm yard holds tyres better than soft ploughed soil ----
+		Add(TEXT("Ground traction"), 0.f, NoCheck, [World](FString& Detail)
+		{
+			const ALIIslandGenerator* Terrain = First<ALIIslandGenerator>(World);
+			const TArray<FBox2D> Fields = Terrain ? Terrain->GetFieldRects() : TArray<FBox2D>();
+			if (!Terrain || Fields.Num() == 0)
+			{
+				Detail = TEXT("no valley terrain");
+				return false;
+			}
+			float YardGrip = 0.f, YardDrag = 0.f, FieldGrip = 0.f, FieldDrag = 0.f;
+			Terrain->GetGroundTraction(FVector2D::ZeroVector, 1.f, YardGrip, YardDrag);
+			Terrain->GetGroundTraction(Fields[0].GetCenter(), 1.f, FieldGrip, FieldDrag);
+			Detail = FString::Printf(TEXT("yard grip %.2f drag %.3f, field grip %.2f drag %.3f"), YardGrip, YardDrag, FieldGrip, FieldDrag);
+			return YardGrip >= 1.f && FieldGrip < YardGrip && FieldDrag > YardDrag && FieldGrip > 0.5f;
+		});
+
+		// ---- Sounds: every synthesised sound is in the project ----
+		Add(TEXT("Sounds"), 0.f, NoCheck, [](FString& Detail)
+		{
+			TArray<FString> Missing;
+			for (const TCHAR* Name : { TEXT("engine_loop"), TEXT("birds_loop"), TEXT("crickets_loop"), TEXT("wind_loop"), TEXT("wood_smash"),
+				TEXT("moo"), TEXT("baa0"), TEXT("baa1"), TEXT("cluck0"), TEXT("cluck1"), TEXT("cluck2"),
+				TEXT("impact_metal"), TEXT("impact_plastic"), TEXT("impact_hay"), TEXT("impact_wood"), TEXT("crash_metal") })
+			{
+				if (!LIAudio::Get(Name)) { Missing.Add(Name); }
+			}
+			for (const TCHAR* Surface : { TEXT("grass"), TEXT("sand"), TEXT("wood") })
+			{
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					const FString Name = FString::Printf(TEXT("step_%s%d"), Surface, Index);
+					if (!LIAudio::Get(Name)) { Missing.Add(Name); }
+				}
+			}
+			Detail = Missing.Num() ? TEXT("missing: ") + FString::Join(Missing, TEXT(", ")) : TEXT("25 sounds loaded");
+			return Missing.Num() == 0;
 		});
 
 		// ---- Languages and menu ----

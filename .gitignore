@@ -35,3 +35,6 @@ Content/LevelPrototyping/
 Content/Input/
 Content/Megascans/
 Content/Fab/
+
+# Character pipeline outputs (FBX and preview renders, rebuilt by Tools/Character scripts)
+Tools/Character/Export/

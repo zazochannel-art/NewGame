@@ -5,6 +5,7 @@
 #include "Character/LICharacter.h"
 #include "Core/LIPlayerController.h"
 #include "Core/LIGameState.h"
+#include "Core/LIChaos.h"
 #include "World/LICampfire.h"
 #include "World/LIDroppedLoot.h"
 #include "World/LISleepingBag.h"
@@ -28,11 +29,13 @@
 #include "Construction/LIConstruction.h"
 #include "World/LIPhysicsProp.h"
 #include "World/LIFarmAnimal.h"
+#include "World/LIFence.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
@@ -128,11 +131,54 @@ void ALIGameMode::FinishRestartPlayer(AController* NewPlayer, const FRotator& St
 {
 	Super::FinishRestartPlayer(NewPlayer, StartRotation);
 
+	// Co-op: everyone starts at the same spot; step aside from players already standing there (a ring of places).
+	if (APawn* Pawn = NewPlayer ? NewPlayer->GetPawn() : nullptr)
+	{
+		const FVector Start = Pawn->GetActorLocation();
+		const FVector Right = FRotator(0.f, StartRotation.Yaw, 0.f).RotateVector(FVector::RightVector);
+		const FVector Back = FRotator(0.f, StartRotation.Yaw, 0.f).RotateVector(FVector::BackwardVector);
+		auto IsFree = [this, Pawn](const FVector& Spot)
+		{
+			for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+			{
+				const APawn* Other = It->IsValid() ? (*It)->GetPawn() : nullptr;
+				if (Other && Other != Pawn && FVector::DistSquared2D(Other->GetActorLocation(), Spot) < FMath::Square(130.f))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+		if (!IsFree(Start))
+		{
+			for (int32 Index = 1; Index <= 12; ++Index)
+			{
+				const float Side = (Index % 2 == 1) ? 1.f : -1.f;
+				const FVector Spot = Start + Right * (Side * 160.f * ((Index + 1) / 2)) + Back * (Index > 6 ? 200.f : 0.f);
+				if (IsFree(Spot))
+				{
+					Pawn->TeleportTo(Spot, Pawn->GetActorRotation(), false, true);
+					break;
+				}
+			}
+		}
+	}
+
 	// First spawn of a player in a continued game: restore position, stats and inventory.
 	if (ULISaveSubsystem* SaveSubsystem = ULISaveSubsystem::Get(this))
 	{
 		SaveSubsystem->ApplyToPlayer(NewPlayer);
 	}
+}
+
+void ALIGameMode::Logout(AController* Exiting)
+{
+	const APlayerController* PC = Cast<APlayerController>(Exiting);
+	if (PC && !PC->IsLocalController() && PC->PlayerState)
+	{
+		LIChaos::Report(this, ELIMoment::Left, PC->PlayerState->GetPlayerName());
+	}
+	Super::Logout(Exiting);
 }
 
 int32 ALIGameMode::ChooseIslandSeed() const
@@ -501,6 +547,10 @@ void ALIGameMode::SpawnYardProps()
 	{
 		It->Destroy();
 	}
+	for (TActorIterator<ALIFence> It(World); It; ++It)
+	{
+		It->Destroy();
+	}
 	if (!Island || !Island->IsValley())
 	{
 		return;
@@ -551,18 +601,38 @@ void ALIGameMode::SpawnYardProps()
 		}
 	}
 
-	// Farm animals, island space: cows and sheep graze east of the house (clear of the road, cones and brick depot),
-	// hens scratch about between the barn doors and the house. Each wanders within Radius of its own spot.
+	// A fenced pasture east of the house (clear of the road, cones, house plot and brick depot), with a 3 m gap in the
+	// north side to walk in. Island space: start of each fence line and where it runs to.
+	const FVector2D FenceLines[][2] =
+	{
+		{ FVector2D(1300.f, -1300.f), FVector2D(2150.f, -1300.f) }, // north, gap 1000..1300
+		{ FVector2D(2150.f, -1300.f), FVector2D(2150.f, -2150.f) }, // east
+		{ FVector2D(2150.f, -2150.f), FVector2D(1000.f, -2150.f) }, // south
+		{ FVector2D(1000.f, -2150.f), FVector2D(1000.f, -1300.f) }, // west
+	};
+	for (const auto& Line : FenceLines)
+	{
+		const FVector Start = IslandTransform.TransformPosition(FVector(Line[0], 0.f));
+		const FVector End = IslandTransform.TransformPosition(FVector(Line[1], 0.f));
+		if (ALIFence* Fence = Cast<ALIFence>(SpawnOnGround(ALIFence::StaticClass(), Start, (End - Start).GetSafeNormal2D().Rotation(), 0.f, /*bDeferred*/ true)))
+		{
+			Fence->Setup(FVector::Dist2D(Start, End));
+			Fence->FinishSpawning(Fence->GetActorTransform());
+		}
+	}
+
+	// Farm animals: cows and sheep graze inside the pasture, hens scratch about between the barn doors and the
+	// house. Each wanders within Radius of its own spot.
 	struct FAnimalSpot { ELIAnimalSpecies Species; FVector2D Local; float Yaw; float Radius; };
 	const FAnimalSpot Animals[] =
 	{
-		{ ELIAnimalSpecies::Cow,   FVector2D(1150.f, -1650.f), 30.f,  320.f },
-		{ ELIAnimalSpecies::Cow,   FVector2D(1400.f, -1900.f), 150.f, 320.f },
-		{ ELIAnimalSpecies::Cow,   FVector2D(1250.f, -2000.f), 260.f, 320.f },
-		{ ELIAnimalSpecies::Sheep, FVector2D(1750.f, -1550.f), 0.f,   260.f },
-		{ ELIAnimalSpecies::Sheep, FVector2D(1850.f, -1700.f), 70.f,  260.f },
-		{ ELIAnimalSpecies::Sheep, FVector2D(1700.f, -1850.f), 200.f, 260.f },
-		{ ELIAnimalSpecies::Sheep, FVector2D(1900.f, -1950.f), 300.f, 260.f },
+		{ ELIAnimalSpecies::Cow,   FVector2D(1300.f, -1650.f), 30.f,  280.f },
+		{ ELIAnimalSpecies::Cow,   FVector2D(1500.f, -1850.f), 150.f, 280.f },
+		{ ELIAnimalSpecies::Cow,   FVector2D(1300.f, -1950.f), 260.f, 280.f },
+		{ ELIAnimalSpecies::Sheep, FVector2D(1800.f, -1550.f), 0.f,   220.f },
+		{ ELIAnimalSpecies::Sheep, FVector2D(1900.f, -1700.f), 70.f,  220.f },
+		{ ELIAnimalSpecies::Sheep, FVector2D(1750.f, -1850.f), 200.f, 220.f },
+		{ ELIAnimalSpecies::Sheep, FVector2D(1900.f, -1950.f), 300.f, 220.f },
 		{ ELIAnimalSpecies::Hen,   FVector2D(-250.f, -1500.f), 0.f,   200.f },
 		{ ELIAnimalSpecies::Hen,   FVector2D(-180.f, -1600.f), 120.f, 200.f },
 		{ ELIAnimalSpecies::Hen,   FVector2D(-300.f, -1700.f), 240.f, 200.f },

@@ -54,6 +54,9 @@ struct LOSTISLAND_API FLIVehicleWheel
 	FVector ContactPoint = FVector::ZeroVector;
 	FVector ContactNormal = FVector::UpVector;
 	float NormalForce = 0.f;
+	float SurfaceGrip = 1.f;       // ground under the tyre: grip multiplier (mud, sand < 1)
+	float SurfaceDrag = 0.f;       // ground under the tyre: extra rolling resistance, fraction of the load
+	double SurfaceCheckTime = 0.0; // the ground is sampled a few times a second, not every frame
 
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> Visual;
@@ -128,9 +131,6 @@ public:
 
 	/** Dev check: speed, steer and one entry per imported wheel mesh (physics wheel it follows, spin, steer yaw). */
 	FString DevDescribeModelWheels() const;
-
-	/** Dev: chassis box, suspension and wheels as JSON, the input of Tools/Blender/make_vehicles.py (LIDumpVehicles). */
-	FString DevDescribeForArt() const;
 
 	/** The character behind a pawn: the pawn itself, or the driver of a vehicle. */
 	static ALICharacter* GetCharacterFromPawn(APawn* Pawn);
@@ -423,16 +423,6 @@ protected:
 	/** Point ModelMesh and ModelWheelMeshes at the split parts in /Game/Vehicles/<Name>/Parts (keeps the merged ModelMesh as fallback). */
 	void UseModelParts(const FString& Name, int32 NumWheels);
 
-	/**
-	 * Own cartoon model made in Blender (Tools/Blender/make_vehicles.py): /Game/Art/Vehicles/SM_<Name>_Body and
-	 * SM_<Name>_Wheel<i>, built in chassis space (front +X, exact size), so it is placed as is. Preferred over ModelMesh.
-	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
-	FString ArtModelName;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Vehicle|Model")
-	int32 ArtWheelCount = 0;
-
 	/** The imported wheels, once they loaded (same order as ModelWheels). */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> ModelWheelComponents;
@@ -520,6 +510,11 @@ private:
 	uint8 FuelWarningLevel = 0; // 0 ok, 1 low warned, 2 empty warned
 
 	UPROPERTY(Replicated) float ThrottleInput = 0.f;
+
+	/** Engine sound (local, every machine): pitch follows speed, volume follows the throttle. */
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> EngineAudio;
+	float EngineLoad = 0.f;
+	void UpdateEngineSound(float DeltaSeconds);
 	UPROPERTY(Replicated) float SteerInput = 0.f;
 	UPROPERTY(Replicated) bool bHandbrake = false;
 	double LastInputSendTime = 0.0;
@@ -542,6 +537,21 @@ private:
 	};
 	TArray<FDustPuff> Puffs;
 	float DustAccumulator = 0.f;
+
+	/** Hard hits on the body: a crash sound for everyone near, a camera jolt for the driver. */
+	UFUNCTION()
+	void OnChassisHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+	float LastCrashTime = -10.f;
+
+	// ---- Chaos physics and the feed (server) ----
+	/** Big air, rollovers and (with chaos physics) people on foot thrown out of the way. */
+	void UpdateChaosServer(float DeltaSeconds);
+	float AirTime = 0.f;
+	bool bWasTipped = false;
+	float ChaosHitTimer = 0.f;
+	TMap<TWeakObjectPtr<ALICharacter>, double> RecentlyLaunched;
+	/** Camera jolt left from the last crash (cm of shake), decays in UpdateCamera. */
+	float CrashShake = 0.f;
 	TArray<FDustPuff> SmokePuffs;
 	float SmokeAccumulator = 0.f;
 	void UpdateExhaust(float DeltaSeconds);

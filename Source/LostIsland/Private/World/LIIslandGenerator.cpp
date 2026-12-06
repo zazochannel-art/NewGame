@@ -339,6 +339,27 @@ float ALIIslandGenerator::GetRoadWeight(const FVector2D& LocalXY) const
 	return 1.f - FMath::SmoothStep(RoadHalfWidth, RoadHalfWidth + 260.f, Distance);
 }
 
+void ALIIslandGenerator::GetGroundTraction(const FVector2D& LocalXY, float NormalZ, float& OutGrip, float& OutDrag) const
+{
+	const FLinearColor W = GetTerrainBlendWeights(LocalXY, GetHeightAt(LocalXY), NormalZ);
+	const FVector2D Overlay = GetTerrainOverlayWeights(LocalXY, W); // x gravel, y mud
+	const float Sum = FMath::Max(W.R + W.G + W.B + W.A, 0.01f);
+	// Grass and bare rock hold well, the forest floor a little less, loose sand much less (and it drags).
+	float Grip = (W.R * 1.f + W.G * 1.f + W.B * 0.74f + W.A * 0.92f) / Sum;
+	float Drag = (W.B * 0.1f + W.A * 0.015f) / Sum;
+	// Packed roads and the yard are firm: their ruts are only a little slippery.
+	const float Firm = FMath::Clamp(GetRoadWeight(LocalXY) + GetYardWeight(LocalXY), 0.f, 1.f);
+	const float Mud = Overlay.Y * (1.f - Firm * 0.6f);
+	Grip *= FMath::Lerp(1.f, 0.7f, Mud) * FMath::Lerp(1.f, 0.95f, Overlay.X);
+	Drag += Mud * 0.08f;
+	// Ploughed field soil: soft and a little loose.
+	const float Field = GetFieldWeight(LocalXY);
+	Grip *= FMath::Lerp(1.f, 0.9f, Field);
+	Drag += Field * 0.04f;
+	OutGrip = FMath::Lerp(Grip, FMath::Max(Grip, 1.05f), Firm);
+	OutDrag = Drag * (1.f - Firm * 0.8f);
+}
+
 float ALIIslandGenerator::GetYardWeight(const FVector2D& LocalXY) const
 {
 	if (!bValley)
@@ -471,7 +492,7 @@ FLinearColor ALIIslandGenerator::GetSurfaceColor(const FVector2D& LocalXY, float
 	const ELIIslandBiome Biome = GetBiomeAt(LocalXY);
 
 	FLinearColor Color;
-	if (NormalZ < RockSlopeNormalZ && Height > BeachMaxHeight)
+	if (NormalZ < GetRockSlopeNormalZ() && Height > BeachMaxHeight)
 	{
 		Color = RockColor;
 	}
@@ -511,7 +532,7 @@ FLinearColor ALIIslandGenerator::GetSurfaceColor(const FVector2D& LocalXY, float
 	}
 
 	// Valley: dirt road and the gravel farmyard on top of the grass.
-	if (bValley && NormalZ >= RockSlopeNormalZ)
+	if (bValley && NormalZ >= GetRockSlopeNormalZ())
 	{
 		Color = FLinearColor::LerpUsingHSV(Color, YardColor, GetYardWeight(LocalXY) * 0.85f);
 		Color = FLinearColor::LerpUsingHSV(Color, RoadColor, GetRoadWeight(LocalXY));
@@ -732,7 +753,24 @@ void ALIIslandGenerator::SetupEnvironment()
 		const float Brightness = FMath::Max(1.f, SkyBrightness);
 		SkyAtmosphere->SetSkyLuminanceFactor(FLinearColor(Brightness, Brightness, Brightness));
 		AppliedSkyLuminance = Brightness;
-		SkyLight->SetIntensity(1.8f); // soft, bright shadows for the stylised look
+		SkyLight->SetIntensity(SkyLightIntensity);
+
+		// Natural daylight: a sun disc of real angular size gives soft shadow edges (penumbrae) that sharpen at
+		// contact; screen-space contact shadows ground small things (grass, wheels, hooves) that the shadow map misses.
+		Sun->LightSourceAngle = 0.9f;
+		Sun->SetShadowAmount(1.f);
+		Sun->ContactShadowLength = 0.04f;
+		Sun->ContactShadowCastingIntensity = 1.f;
+		Sun->ContactShadowNonCastingIntensity = 0.f;
+		Sun->bCastShadowsOnClouds = true;
+		Sun->MarkRenderStateDirty();
+		// Atmospheric perspective: distant hills fade into the sky's colour; a light volumetric fog catches the sun.
+		HeightFog->SetVolumetricFog(true);
+		HeightFog->SetVolumetricFogScatteringDistribution(0.6f);
+		HeightFog->SetVolumetricFogExtinctionScale(0.6f);
+		HeightFog->SetVolumetricFogDistance(12000.f);
+		HeightFog->SetFogInscatteringColor(FLinearColor(0.42f, 0.55f, 0.72f));
+		SkyAtmosphere->SetAerialPespectiveViewDistanceScale(2.f);
 	}
 
 	// Realistic sky: the engine's volumetric clouds, lit by the sun and the sky atmosphere.
@@ -783,6 +821,23 @@ void ALIIslandGenerator::SetupEnvironment()
 	Settings.AmbientOcclusionIntensity = LookAmbientOcclusion;
 	Settings.bOverride_AmbientOcclusionRadius = true;
 	Settings.AmbientOcclusionRadius = 120.f;
+
+	// Natural colour grading: slightly cool shadows and warm highlights (as in daylight photos), a gentle filmic
+	// shoulder so bright sky and white walls roll off instead of clipping, and Lumen at its higher quality.
+	Settings.bOverride_ColorGainShadows = true;
+	Settings.ColorGainShadows = FVector4(0.97f, 0.99f, 1.04f, 1.f);
+	Settings.bOverride_ColorGainHighlights = true;
+	Settings.ColorGainHighlights = FVector4(1.03f, 1.01f, 0.97f, 1.f);
+	Settings.bOverride_FilmShoulder = true;
+	Settings.FilmShoulder = 0.3f;
+	Settings.bOverride_FilmToe = true;
+	Settings.FilmToe = 0.58f;
+	Settings.bOverride_LumenFinalGatherQuality = true;
+	Settings.LumenFinalGatherQuality = 1.5f;
+	Settings.bOverride_LumenSceneDetail = true;
+	Settings.LumenSceneDetail = 1.5f;
+	Settings.bOverride_SceneFringeIntensity = true;
+	Settings.SceneFringeIntensity = 0.f;
 
 	// Cartoon ink lines around shapes (editor builds; the material is generated at startup).
 	Settings.WeightedBlendables.Array.Reset();
@@ -1234,6 +1289,13 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 
 	// Real grass meshes (ULIVisualAssets::GrassMeshes) replace the cone blades when present.
 	UStaticMesh* GrassAsset = ULIVisualAssets::PickOptional<UStaticMesh>(ULIVisualAssets::Get().GrassMeshes, Seed);
+	// Modelled flowers (~22 cm, pivot at the stem's foot) and a flat stone (1 m across, pivot at its base) replace the
+	// tinted spheres when the Blender nature pack is imported.
+	UStaticMesh* const FlowerAssets[3] = {
+		ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Nature/SM_Flower_White.SM_Flower_White"))),
+		ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Nature/SM_Flower_Yellow.SM_Flower_Yellow"))),
+		ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Nature/SM_Flower_Pink.SM_Flower_Pink"))) };
+	UStaticMesh* const PebbleAsset = ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Nature/SM_Pebble.SM_Pebble")));
 
 	// Engine cone and sphere: 100 cm, centred pivot. A blade of grass is a thin, leaning cone.
 	auto AddBlade = [&Instances, &Random, GrassAsset](ELIDecoration Kind, const FVector& Ground, float MinHeight, float MaxHeight)
@@ -1252,10 +1314,27 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 		const FVector Center = Ground + Rotation.RotateVector(FVector(0.f, 0.f, Height * 0.5f - 3.f));
 		Instances[static_cast<int32>(Kind)].Add(FTransform(Rotation, Center, Scale));
 	};
-	auto AddRound = [&Instances, &Random](ELIDecoration Kind, const FVector& Center, const FVector& Size)
+	auto AddRound = [&Instances, &Random, PebbleAsset](ELIDecoration Kind, const FVector& Center, const FVector& Size)
 	{
 		const FRotator Rotation(Random.FRandRange(-10.f, 10.f), Random.FRandRange(0.f, 360.f), 0.f);
-		Instances[static_cast<int32>(Kind)].Add(FTransform(Rotation, Center, Size / 100.f));
+		// The modelled stone sits on its base: sink it a little instead of centring it on the ground like the sphere.
+		const FVector Offset = (Kind == ELIDecoration::Pebble && PebbleAsset) ? FVector(0.f, 0.f, -0.1f * Size.Z) : FVector::ZeroVector;
+		Instances[static_cast<int32>(Kind)].Add(FTransform(Rotation, Center + Offset, Size / 100.f));
+	};
+	// A modelled flower stands on the ground; without the art a stem blade carries a round head.
+	auto AddFlower = [&Instances, &Random, &FlowerAssets, &AddBlade, &AddRound](const FVector& Ground)
+	{
+		const int32 Colour = Random.RandRange(0, 2);
+		const ELIDecoration Kind = static_cast<ELIDecoration>(static_cast<int32>(ELIDecoration::FlowerWhite) + Colour);
+		const float StemHeight = Random.FRandRange(16.f, 30.f);
+		if (FlowerAssets[Colour])
+		{
+			const FRotator Rotation(Random.FRandRange(-6.f, 6.f), Random.FRandRange(0.f, 360.f), Random.FRandRange(-6.f, 6.f));
+			Instances[static_cast<int32>(Kind)].Add(FTransform(Rotation, Ground - FVector(0.f, 0.f, 1.f), FVector(StemHeight / 22.f)));
+			return;
+		}
+		AddBlade(ELIDecoration::Grass, Ground, StemHeight, StemHeight);
+		AddRound(Kind, Ground + FVector(0.f, 0.f, StemHeight), FVector(9.f, 9.f, 6.f));
 	};
 
 	const int32 N = GridResolution;
@@ -1273,7 +1352,7 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 			{
 				continue;
 			}
-			const bool bSteep = GetNormalAt(CellCenter).Z < RockSlopeNormalZ;
+			const bool bSteep = GetNormalAt(CellCenter).Z < GetRockSlopeNormalZ();
 
 			const int32 Candidates = FMath::FloorToInt(CandidatesPerCell) + (Random.FRand() < FMath::Frac(CandidatesPerCell) ? 1 : 0);
 			for (int32 Candidate = 0; Candidate < Candidates; ++Candidate)
@@ -1323,13 +1402,15 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 					break;
 
 				case ELIIslandBiome::Meadow:
-					if (Roll < 0.07f)
+					if (Roll < 0.09f)
 					{
-						// Flower: a stem and a round head.
-						const int32 Kind = static_cast<int32>(ELIDecoration::FlowerWhite) + Random.RandRange(0, 2);
-						const float StemHeight = Random.FRandRange(16.f, 26.f);
-						AddBlade(ELIDecoration::Grass, Ground, StemHeight, StemHeight);
-						AddRound(static_cast<ELIDecoration>(Kind), Ground + FVector(0.f, 0.f, StemHeight), FVector(9.f, 9.f, 6.f));
+						// A small patch of flowers, wild flowers grow in groups.
+						const int32 Count = Random.RandRange(1, 4);
+						for (int32 Flower = 0; Flower < Count; ++Flower)
+						{
+							AddFlower(Ground + FVector(Random.FRandRange(-30.f, 30.f), Random.FRandRange(-30.f, 30.f), 0.f));
+						}
+						AddBlade(ELIDecoration::Grass, Ground, 22.f, 40.f);
 					}
 					else if (Roll < 0.85f)
 					{
@@ -1381,7 +1462,16 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 			continue;
 		}
 		const bool bRealGrass = GrassAsset && Kind <= static_cast<int32>(ELIDecoration::DryGrass);
-		if (bRealGrass)
+		const int32 FlowerIndex = Kind - static_cast<int32>(ELIDecoration::FlowerWhite);
+		UStaticMesh* ArtMesh = (FlowerIndex >= 0 && FlowerIndex < 3) ? FlowerAssets[FlowerIndex]
+			: (Kind == static_cast<int32>(ELIDecoration::Pebble) ? PebbleAsset : nullptr);
+		if (ArtMesh)
+		{
+			// Modelled art keeps its own materials (petals, stem and the stone's light top and dark underside).
+			Deco->SetStaticMesh(ArtMesh);
+			Deco->EmptyOverrideMaterials();
+		}
+		else if (bRealGrass)
 		{
 			Deco->SetStaticMesh(GrassAsset);
 			// One colour per kind (green, forest, dry) on the shared art material, swaying in the wind.
@@ -1404,6 +1494,142 @@ void ALIIslandGenerator::BuildDecorations(const TArray<float>& Heights)
 		}
 	}
 	UE_LOG(LogLostIsland, Log, TEXT("Island decoration: %d instances."), Total);
+	BuildBackdrop(Heights);
+}
+
+void ALIIslandGenerator::BuildBackdrop(const TArray<float>& Heights)
+{
+	for (UHierarchicalInstancedStaticMeshComponent* Component : BackdropComponents)
+	{
+		if (Component)
+		{
+			Component->DestroyComponent();
+		}
+	}
+	BackdropComponents.Reset();
+	if (!bGenerateDecorations || BackdropTreeDensity <= 0.f)
+	{
+		return;
+	}
+
+	// The Blender nature pack: four trees, two bushes, three rocks (each keeps its own materials and wind sway).
+	static const TCHAR* MeshNames[] = { TEXT("Tree_Pine"), TEXT("Tree_Round"), TEXT("Tree_RoundB"), TEXT("Tree_Birch"),
+		TEXT("Bush_Round"), TEXT("Bush_Wide"), TEXT("Rock_Boulder"), TEXT("Rock_Tall"), TEXT("Rock_Flat") };
+	constexpr int32 MeshCount = UE_ARRAY_COUNT(MeshNames);
+	UStaticMesh* Meshes[MeshCount];
+	for (int32 Index = 0; Index < MeshCount; ++Index)
+	{
+		Meshes[Index] = ULIVisualAssets::LoadOptional<UStaticMesh>(FSoftObjectPath(
+			FString::Printf(TEXT("/Game/Art/Nature/SM_%s.SM_%s"), MeshNames[Index], MeshNames[Index])));
+		if (!Meshes[Index])
+		{
+			return; // art not in the project
+		}
+	}
+
+	TArray<FTransform> Instances[MeshCount];
+	FRandomStream Random(static_cast<int32>(HashCombine(GetTypeHash(Seed), 0xF0E57u)));
+	const float Half = GetHalfExtent();
+	const float Step = 10000.f / FMath::Sqrt(BackdropTreeDensity); // grid spacing in cm for that many per hectare
+	const FVector2D WoodsOffset = DetailOffset * 0.37f + FVector2D(41.f, 17.f);
+
+	for (float Y = -Half; Y < Half; Y += Step)
+	{
+		for (float X = -Half; X < Half; X += Step)
+		{
+			const FVector2D XY(X + Random.FRandRange(-0.45f, 0.45f) * Step, Y + Random.FRandRange(-0.45f, 0.45f) * Step);
+			const float Roll = Random.FRand();
+			const float Pick = Random.FRand();
+			const float Height = GetMeshHeightAt(Heights, XY);
+			const ELIIslandBiome Biome = GetBiomeAt(XY);
+			if (Biome == ELIIslandBiome::Ocean || Biome == ELIIslandBiome::Beach || Height < 60.f)
+			{
+				continue;
+			}
+			if (bValley && (FMath::Max(FMath::Abs(XY.X), FMath::Abs(XY.Y)) < YardHalfSize + 2500.f
+				|| GetRoadWeight(XY) > 0.f || GetFieldWeight(XY) > 0.f))
+			{
+				continue; // keep the farm, the roads and the fields open
+			}
+			if (!bValley && Height < HillsMinHeight)
+			{
+				continue; // the island's own forests and meadows are the harvestable ones
+			}
+			const float NormalZ = GetNormalAt(XY).Z;
+			const float Woods = FMath::PerlinNoise2D(XY / 3200.f + WoodsOffset) + 0.5f * FMath::PerlinNoise2D(XY / 1100.f - WoodsOffset);
+			const FVector Ground(XY.X, XY.Y, Height);
+			const float Yaw = Random.FRandRange(0.f, 360.f);
+
+			if (NormalZ < 0.62f)
+			{
+				// Steep: rock outcrops, half buried, the odd one leaning out of the slope.
+				if (Roll < 0.35f)
+				{
+					const int32 Kind = 6 + Random.RandRange(0, 2);
+					const float Scale = Random.FRandRange(1.2f, 3.2f);
+					Instances[Kind].Add(FTransform(FRotator(Random.FRandRange(-15.f, 15.f), Yaw, Random.FRandRange(-15.f, 15.f)),
+						Ground - FVector(0.f, 0.f, 40.f * Scale), FVector(Scale)));
+				}
+				continue;
+			}
+			if (Woods > 0.05f && Roll < 0.9f)
+			{
+				// Woods: pines up high and on the cooler slopes, broadleaf lower down, birch at the edges.
+				const float HighUp = FMath::Clamp((Height - HillsMinHeight) / FMath::Max(1.f, HillHeight * 0.5f), 0.f, 1.f);
+				int32 Kind = Pick < 0.25f + 0.6f * HighUp ? 0 : (Pick < 0.85f ? 1 + Random.RandRange(0, 1) : 3);
+				if (Woods < 0.15f && Pick < 0.5f)
+				{
+					Kind = 3;
+				}
+				const float Scale = Random.FRandRange(0.8f, 1.35f);
+				Instances[Kind].Add(FTransform(FRotator(0.f, Yaw, 0.f), Ground - FVector(0.f, 0.f, 15.f), FVector(Scale)));
+				if (Roll < 0.3f) // undergrowth
+				{
+					const FVector2D Off = FVector2D(Random.FRandRange(-1.f, 1.f), Random.FRandRange(-1.f, 1.f)) * Step * 0.4f;
+					const float BushScale = Random.FRandRange(0.8f, 1.6f);
+					Instances[4 + Random.RandRange(0, 1)].Add(FTransform(FRotator(0.f, Random.FRandRange(0.f, 360.f), 0.f),
+						FVector(XY + Off, GetMeshHeightAt(Heights, XY + Off) - 10.f), FVector(BushScale)));
+				}
+			}
+			else if (Woods > -0.15f && Roll < 0.35f)
+			{
+				// Thickets and lone trees along the edges of the woods.
+				const int32 Kind = Roll < 0.12f ? 1 + Random.RandRange(0, 2) : 4 + Random.RandRange(0, 1);
+				const float Scale = Random.FRandRange(0.8f, 1.5f);
+				Instances[Kind].Add(FTransform(FRotator(0.f, Yaw, 0.f), Ground - FVector(0.f, 0.f, 10.f), FVector(Scale)));
+			}
+			else if (Roll < 0.03f)
+			{
+				const float Scale = Random.FRandRange(0.8f, 1.8f);
+				Instances[6 + Random.RandRange(0, 2)].Add(FTransform(FRotator(0.f, Yaw, 0.f), Ground - FVector(0.f, 0.f, 30.f * Scale), FVector(Scale)));
+			}
+		}
+	}
+
+	int32 Total = 0;
+	for (int32 Index = 0; Index < MeshCount; ++Index)
+	{
+		if (Instances[Index].Num() == 0)
+		{
+			continue;
+		}
+		UHierarchicalInstancedStaticMeshComponent* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+		Component->SetupAttachment(TerrainMesh);
+		Component->SetStaticMesh(Meshes[Index]);
+		Component->SetMobility(EComponentMobility::Movable);
+		// Trunks and rocks are solid (their mesh collision); small bushes are not.
+		const bool bSolid = Index < 4 || Index >= 6;
+		Component->SetCollisionEnabled(bSolid ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+		Component->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		Component->SetCanEverAffectNavigation(false);
+		Component->SetCullDistances(Index < 4 ? 0 : 14000, Index < 4 ? 0 : 18000); // trees stay to the horizon
+		Component->bAffectDistanceFieldLighting = true;
+		Component->RegisterComponent();
+		Component->AddInstances(Instances[Index], /*bShouldReturnIndices*/ false, /*bWorldSpace*/ false);
+		BackdropComponents.Add(Component);
+		Total += Instances[Index].Num();
+	}
+	UE_LOG(LogLostIsland, Log, TEXT("Island backdrop: %d trees, bushes and rocks."), Total);
 }
 
 void ALIIslandGenerator::BuildClouds()
@@ -1458,6 +1684,7 @@ bool ALIIslandGenerator::BuildSmoothTerrain(const TArray<float>& Heights)
 	TArray<FVector> Normals;
 	TArray<FVector2D> UVs;
 	TArray<FLinearColor> Colors;
+	TArray<FVector2D> Overlay; // UV1: gravel and mud weights (textured material only)
 	TArray<int32> Triangles;
 	Vertices.Reserve(Stride * Stride);
 	Normals.Reserve(Stride * Stride);
@@ -1486,7 +1713,9 @@ bool ALIIslandGenerator::BuildSmoothTerrain(const TArray<float>& Heights)
 
 			if (TexturedMaterial)
 			{
-				Colors.Add(GetTerrainBlendWeights(XY, Height, Normal.Z));
+				const FLinearColor Weights = GetTerrainBlendWeights(XY, Height, Normal.Z);
+				Colors.Add(Weights);
+				Overlay.Add(GetTerrainOverlayWeights(XY, Weights));
 			}
 			else if (Height < 0.f)
 			{
@@ -1538,21 +1767,56 @@ bool ALIIslandGenerator::BuildSmoothTerrain(const TArray<float>& Heights)
 
 	TerrainMesh->ClearAllMeshSections();
 	const TArray<FProcMeshTangent> NoTangents;
-	TerrainMesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, NoTangents,
-		/*bCreateCollision*/ true, /*bSRGBConversion*/ false);
+	if (Overlay.Num() == UVs.Num())
+	{
+		const TArray<FVector2D> NoUVs;
+		TerrainMesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Overlay, NoUVs, NoUVs, Colors, NoTangents,
+			/*bCreateCollision*/ true, /*bSRGBConversion*/ false);
+	}
+	else
+	{
+		TerrainMesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, NoTangents,
+			/*bCreateCollision*/ true, /*bSRGBConversion*/ false);
+	}
 	TerrainMesh->SetMaterial(0, Material);
 	UE_LOG(LogLostIsland, Verbose, TEXT("Smooth terrain: %d vertices, %d triangles."), Vertices.Num(), Triangles.Num() / 3);
 	return true;
 }
 
+FVector2D ALIIslandGenerator::GetTerrainOverlayWeights(const FVector2D& LocalXY, const FLinearColor& BaseWeights) const
+{
+	auto Noise = [this, &LocalXY](float Scale, float Seed)
+	{
+		return FMath::PerlinNoise2D(LocalXY / Scale + DetailOffset * Seed); // about -0.5..0.5
+	};
+	// Scree: loose stones where bare rock meets the ground below it (the rock/ground transition band).
+	float Gravel = FMath::Clamp(BaseWeights.G * (1.f - BaseWeights.G) * 4.f, 0.f, 1.f) * FMath::Clamp(0.55f + Noise(600.f, 0.71f) * 1.2f, 0.f, 1.f);
+	// Wet hollows on the forest floor.
+	float Mud = BaseWeights.A * FMath::Clamp(Noise(520.f, 1.37f) * 1.8f - 0.3f, 0.f, 0.75f);
+	if (bValley)
+	{
+		const float Road = GetRoadWeight(LocalXY);
+		const float Yard = GetYardWeight(LocalXY);
+		// The yard: packed gravel with worn, dusty patches; the tracks: gravel in streaks and muddy ruts.
+		Gravel = FMath::Max(Gravel, Yard * FMath::Clamp(0.7f + Noise(700.f, 2.13f) * 1.3f, 0.f, 1.f));
+		Gravel = FMath::Max(Gravel, Road * FMath::Clamp(0.25f + Noise(450.f, 0.37f) * 1.4f, 0.f, 0.9f));
+		Mud = FMath::Max(Mud, Road * FMath::Clamp(0.15f + Noise(380.f, 3.03f) * 1.6f, 0.f, 0.85f));
+		Mud = FMath::Max(Mud, Yard * FMath::Clamp(Noise(330.f, 1.11f) * 1.4f - 0.25f, 0.f, 0.4f));
+	}
+	return FVector2D(Gravel, Mud);
+}
+
 FLinearColor ALIIslandGenerator::GetTerrainBlendWeights(const FVector2D& LocalXY, float Height, float NormalZ) const
 {
 	// R = grass, G = rock, B = sand, A = forest floor (see LIGetTexturedTerrainMaterial).
-	float Rock = 1.f - FMath::SmoothStep(RockSlopeNormalZ - 0.06f, RockSlopeNormalZ + 0.08f, NormalZ); // steep -> rock
+	float Rock = 1.f - FMath::SmoothStep(GetRockSlopeNormalZ() - 0.06f, GetRockSlopeNormalZ() + 0.08f, NormalZ); // steep -> rock
 	if (Height > HillsMinHeight)
 	{
+		// High ground: grass with outcrops of bare rock in patches (not one grey cap over every hill).
 		const float HighGround = FMath::SmoothStep(HillsMinHeight, HillsMinHeight + HillHeight * 0.35f, Height);
-		Rock = FMath::Max(Rock, HighGround * 0.65f);
+		const float Outcrop = FMath::Clamp(0.25f + 0.9f * FMath::PerlinNoise2D(LocalXY / 2300.f + DetailOffset * 0.53f)
+			+ 0.4f * FMath::PerlinNoise2D(LocalXY / 700.f - DetailOffset * 0.29f), 0.f, 1.f);
+		Rock = FMath::Max(Rock, HighGround * Outcrop * 0.75f);
 	}
 	if (Height < -250.f)
 	{
@@ -1568,7 +1832,10 @@ FLinearColor ALIIslandGenerator::GetTerrainBlendWeights(const FVector2D& LocalXY
 	const float Forest = FMath::SmoothStep(ForestThreshold - 0.06f, ForestThreshold + 0.06f, ForestNoise);
 
 	const float Land = (1.f - Rock) * (1.f - Sand);
-	FLinearColor Weights(Land * (1.f - Forest), Rock, (1.f - Rock) * Sand, Land * Forest);
+	// Worn patches of bare soil in open grass, so meadows are not one even carpet.
+	const float Worn = FMath::Clamp(FMath::PerlinNoise2D(LocalXY / 900.f + DetailOffset * 1.91f) * 1.6f - 0.35f, 0.f, 0.45f);
+	const float Grass = Land * (1.f - Forest) * (1.f - Worn);
+	FLinearColor Weights(Grass, Rock, (1.f - Rock) * Sand, Land * Forest + Land * (1.f - Forest) * Worn);
 	if (bValley)
 	{
 		// Roads read as bare forest-floor earth, the yard as packed earth and gravel.
