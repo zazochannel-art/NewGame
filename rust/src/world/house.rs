@@ -117,6 +117,8 @@ pub struct Part {
     /// an object carries it; the others are then skipped (see `objects.rs`).
     pub model: Option<&'static str>,
     pub group: u16,
+    /// Turn of the object's model around Y (its front faces +Z at 0).
+    pub yaw: f32,
 }
 
 /// The kind of hiding spot (stealth uses this; the owner can't see into any of them).
@@ -181,18 +183,25 @@ pub struct Level {
     pub climbs: Vec<Climb>,
     group: u16,
     model: Option<&'static str>,
+    yaw: f32,
 }
 
 impl Level {
     /// Start a new object (one GLB can replace all its parts).
     fn object(&mut self, model: &'static str) {
+        self.object_facing(model, 0.0);
+    }
+
+    /// Start an object whose model is turned by `yaw` (0: front faces +Z, the room side of the north wall).
+    fn object_facing(&mut self, model: &'static str, yaw: f32) {
         self.group += 1;
         self.model = Some(model);
+        self.yaw = yaw;
     }
 
     fn push(&mut self, aabb: Aabb, shape: Shape, mat: Mat) {
         let model = self.model.take();
-        self.parts.push(Part { aabb, shape, mat, model, group: self.group });
+        self.parts.push(Part { aabb, shape, mat, model, group: self.group, yaw: self.yaw });
     }
 
     fn solid(&mut self, b: Aabb, mat: Mat) {
@@ -218,7 +227,7 @@ impl Level {
 
     /// A chair with legs (the mouse runs under it), seat and back. `back` is the side (+1/-1 on z) of the back.
     fn chair(&mut self, x: f32, z: f32, back: f32, mat: Mat) {
-        self.object("chair");
+        self.object_facing("chair", if back > 0.0 { std::f32::consts::PI } else { 0.0 });
         let s = 0.44;
         self.solid(Aabb::block(x, z, s, s, 0.43, 0.47), mat);
         for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -273,7 +282,122 @@ impl Level {
         l.living_room();
         l.bedroom();
         l.climbables();
+        l.dress();
         l
+    }
+
+    /// Decoration that makes the rooms look lived in (no collision unless noted): skirting boards, door
+    /// frames, windows with curtains, paintings, a kitchen clock and splashback, wall sockets, potted plants.
+    fn dress(&mut self) {
+        self.model = None;
+        // Skirting boards along both faces of every full-height wall (inside faces only for outer walls).
+        let walls: Vec<Aabb> = self.walls.iter().copied().filter(|w| w.min.y < 0.01 && w.max.y > 2.0).collect();
+        for w in walls {
+            let along_x = w.size().x > w.size().z;
+            let (h, t) = (0.07, 0.012);
+            for side in [-1.0f32, 1.0] {
+                let b = if along_x {
+                    let z = if side < 0.0 { w.min.z - t } else { w.max.z };
+                    Aabb::new(Vec3::new(w.min.x, 0.0, z), Vec3::new(w.max.x, h, z + t))
+                } else {
+                    let x = if side < 0.0 { w.min.x - t } else { w.max.x };
+                    Aabb::new(Vec3::new(x, 0.0, w.min.z), Vec3::new(x + t, h, w.max.z))
+                };
+                // Skip the outside of the house.
+                let c = b.center();
+                if c.x.abs() > 8.0 || c.z.abs() > 6.0 {
+                    continue;
+                }
+                self.decor(b, Shape::Box, Mat::Enamel);
+            }
+        }
+        // Door frames: two posts and a head on both faces of each doorway.
+        for (along_x, at, a, b) in [(false, 0.0, -3.6, -2.4), (false, 0.0, 2.4, 3.6), (true, 0.0, -4.6, -3.4)] {
+            let (w, d) = (0.06, WALL_T + 0.03);
+            let mk = |p0: f32, p1: f32, y0: f32, y1: f32| {
+                if along_x { Aabb::new(Vec3::new(p0, y0, at - d * 0.5), Vec3::new(p1, y1, at + d * 0.5)) } else { Aabb::new(Vec3::new(at - d * 0.5, y0, p0), Vec3::new(at + d * 0.5, y1, p1)) }
+            };
+            self.decor(mk(a - w, a, 0.0, DOOR_HEIGHT + w), Shape::Box, Mat::Enamel);
+            self.decor(mk(b, b + w, 0.0, DOOR_HEIGHT + w), Shape::Box, Mat::Enamel);
+            self.decor(mk(a - w, b + w, DOOR_HEIGHT, DOOR_HEIGHT + w), Shape::Box, Mat::Enamel);
+        }
+        // Windows on the west (kitchen, bedroom) and east (living room) walls: pane, frame, sill, curtains.
+        for (x, dir, z0, z1) in [(-7.9f32, 1.0f32, -4.2f32, -2.2f32), (-7.9, 1.0, 0.7, 1.9), (7.9, -1.0, -3.6, -1.6)] {
+            let face = |off: f32, depth: f32| if dir > 0.0 { (x + off, x + off + depth) } else { (x - off - depth, x - off) };
+            if !(x < 0.0 && z0 < -4.0) {
+                let (a, b) = face(0.0, 0.015);
+                self.decor(Aabb::new(Vec3::new(a, 1.0, z0), Vec3::new(b, 2.0, z1)), Shape::Box, Mat::Sky);
+            }
+            let (a, b) = face(0.0, 0.05);
+            let fw = 0.05;
+            self.decor(Aabb::new(Vec3::new(a, 2.0, z0 - fw), Vec3::new(b, 2.0 + fw, z1 + fw)), Shape::Box, Mat::Enamel);
+            self.decor(Aabb::new(Vec3::new(a, 1.0 - fw, z0 - fw), Vec3::new(b, 1.0, z1 + fw)), Shape::Box, Mat::Enamel);
+            self.decor(Aabb::new(Vec3::new(a, 1.0, z0 - fw), Vec3::new(b, 2.0, z0)), Shape::Box, Mat::Enamel);
+            self.decor(Aabb::new(Vec3::new(a, 1.0, z1), Vec3::new(b, 2.0, z1 + fw)), Shape::Box, Mat::Enamel);
+            let mid = (z0 + z1) * 0.5;
+            self.decor(Aabb::new(Vec3::new(a, 1.0, mid - 0.02), Vec3::new(b, 2.0, mid + 0.02)), Shape::Box, Mat::Enamel);
+            self.decor(Aabb::new(Vec3::new(a, 1.48, z0), Vec3::new(b, 1.52, z1)), Shape::Box, Mat::Enamel);
+            // Sill.
+            let (a, b) = face(0.0, 0.16);
+            self.decor(Aabb::new(Vec3::new(a, 0.93, z0 - 0.12), Vec3::new(b, 0.96, z1 + 0.12)), Shape::Box, Mat::Wood);
+            // Curtain rod and two curtains gathered at the sides.
+            let (a, b) = face(0.1, 0.02);
+            self.decor(Aabb::new(Vec3::new(a, 2.2, z0 - 0.45), Vec3::new(b, 2.22, z1 + 0.45)), Shape::Cylinder, Mat::Steel);
+            let (a, b) = face(0.07, 0.07);
+            self.decor(Aabb::new(Vec3::new(a, 0.85, z0 - 0.42), Vec3::new(b, 2.2, z0 - 0.08)), Shape::Box, Mat::Curtain);
+            self.decor(Aabb::new(Vec3::new(a, 0.85, z1 + 0.08), Vec3::new(b, 2.2, z1 + 0.42)), Shape::Box, Mat::Curtain);
+        }
+        // Paintings with dark frames.
+        let paint = |l: &mut Self, at: Vec3, w: f32, h: f32, normal: Vec2, mat: Mat| {
+            let t = Vec2::new(-normal.y, normal.x).abs();
+            let n = normal;
+            let half = Vec3::new(t.x * w * 0.5, h * 0.5, t.y * w * 0.5);
+            let off = |d: f32| Vec3::new(n.x * d, 0.0, n.y * d);
+            let frame_min = at - half - Vec3::new(t.x, 0.0, t.y) * 0.04 - Vec3::Y * 0.04 + off(0.0).min(off(0.03));
+            let frame_max = at + half + Vec3::new(t.x, 0.0, t.y) * 0.04 + Vec3::Y * 0.04 + off(0.0).max(off(0.03));
+            l.decor(Aabb::new(frame_min, frame_max), Shape::Box, Mat::DarkWood);
+            l.decor(Aabb::new(at - half + off(0.031).min(off(0.036)), at + half + off(0.031).max(off(0.036))), Shape::Box, mat);
+        };
+        paint(self, Vec3::new(5.0, 1.55, -5.9), 1.0, 0.6, Vec2::Y, Mat::PaintingSea); // over the sofa
+        paint(self, Vec3::new(5.6, 1.5, 5.9), 0.6, 0.75, Vec2::NEG_Y, Mat::PaintingFlowers); // by the dining table
+        paint(self, Vec3::new(-4.0, 1.4, 5.9), 0.55, 0.42, Vec2::NEG_Y, Mat::PaintingHills); // over the toy box
+        paint(self, Vec3::new(-0.1, 1.6, -1.2), 0.45, 0.35, Vec2::NEG_X, Mat::PaintingHills); // kitchen, by the door
+        // Kitchen: tiled splashback between worktop and wall cabinets, and a clock over the door to the hall.
+        self.decor(Aabb::new(Vec3::new(-7.9, 0.9, -5.9), Vec3::new(-1.6, 1.45, -5.885)), Shape::Box, Mat::Backsplash);
+        self.decor(Aabb::new(Vec3::new(-0.13, 1.85, -0.7), Vec3::new(-0.1, 2.15, -0.4)), Shape::Ball, Mat::DarkWood);
+        self.decor(Aabb::new(Vec3::new(-0.14, 1.87, -0.68), Vec3::new(-0.12, 2.13, -0.42)), Shape::Ball, Mat::Ceramic);
+        self.decor(Aabb::new(Vec3::new(-0.15, 2.0, -0.556), Vec3::new(-0.145, 2.1, -0.544)), Shape::Box, Mat::DarkSteel);
+        self.decor(Aabb::new(Vec3::new(-0.15, 1.995, -0.55), Vec3::new(-0.145, 2.005, -0.47)), Shape::Box, Mat::DarkSteel);
+        // Wall sockets at mouse height.
+        for (x, z, nx) in [(-0.1f32, -4.5f32, -1.0f32), (7.9, 1.8, -1.0), (-7.9, 4.6, 1.0), (0.1, 4.5, 1.0), (0.1, -4.8, 1.0)] {
+            let (a, b) = if nx < 0.0 { (x - 0.012, x) } else { (x, x + 0.012) };
+            self.decor(Aabb::new(Vec3::new(a, 0.28, z - 0.04), Vec3::new(b, 0.36, z + 0.04)), Shape::Box, Mat::Enamel);
+        }
+        for (z, nz) in [(-5.9f32, 1.0f32), (5.9, -1.0)] {
+            for x in [6.6f32, -5.5] {
+                let (a, b) = if nz > 0.0 { (z, z + 0.012) } else { (z - 0.012, z) };
+                self.decor(Aabb::new(Vec3::new(x - 0.04, 0.28, a), Vec3::new(x + 0.04, 0.36, b)), Shape::Box, Mat::Enamel);
+            }
+        }
+        // Potted plants: a solid pot (Milo can jump onto its rim) and leafy tufts.
+        for (x, z, size) in [(7.55f32, -5.55f32, 1.0f32), (0.45, 5.55, 0.8), (-0.5, 5.6, 0.7), (-7.75, -4.7, 0.35)] {
+            let r = 0.17 * size.max(0.6);
+            let y0 = if size < 0.5 { 0.96 } else { 0.0 };
+            let h = 0.32 * size.max(0.5);
+            let pot = Aabb::block(x, z, r * 2.0, r * 2.0, y0, y0 + h);
+            if y0 == 0.0 {
+                self.boxes.push(pot);
+            }
+            self.decor(pot, Shape::Cylinder, Mat::Terracotta);
+            self.decor(Aabb::block(x, z, r * 1.8, r * 1.8, y0 + h - 0.01, y0 + h + 0.01), Shape::Cylinder, Mat::Cardboard);
+            for k in 0..7 {
+                let a = k as f32 * 2.4;
+                let (dx, dz) = (a.cos() * r * 0.8, a.sin() * r * 0.8);
+                let top = y0 + h + size * (0.35 + 0.08 * (k % 3) as f32);
+                let w = r * (1.1 + 0.2 * (k % 2) as f32);
+                self.decor(Aabb::block(x + dx * (k % 4) as f32 * 0.4, z + dz * (k % 4) as f32 * 0.4, w, w, top - size * 0.45, top), Shape::Ball, Mat::Leaf);
+            }
+        }
     }
 
     /// Things hanging down that Milo can climb (a second way up besides jumping from chair to table etc.).

@@ -5,6 +5,7 @@ pub mod house;
 pub mod materials;
 pub mod objects;
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
 use bevy::prelude::*;
 use std::path::PathBuf;
@@ -87,11 +88,22 @@ fn setup(
         Transform::from_xyz(0.0, WALL_HEIGHT, 0.0),
     ));
 
+    // A shadow-only roof: on render layer 1, which no camera draws but the sun does, so the rooms are not
+    // flooded with sunlight through the (one-sided) ceiling while the camera still looks in from above.
+    commands.spawn((
+        HousePart,
+        RenderLayers::layer(1),
+        Mesh3d(meshes.add(Cuboid::new(16.4, 0.1, 12.4))),
+        MeshMaterial3d(mats.get(materials::Mat::Wall)),
+        Transform::from_xyz(0.0, WALL_HEIGHT + 0.06, 0.0),
+    ));
+
     garden(&mut commands, &mut meshes, &mut materials);
 
     // Sun low in the west-south-west, shining through the kitchen window side; soft sky light.
     commands.spawn((
         Sun,
+        RenderLayers::from_layers(&[0, 1]),
         DirectionalLight { illuminance: 12_000.0, color: Color::srgb(1.0, 0.95, 0.85), shadow_maps_enabled: true, ..default() },
         Transform::from_xyz(-9.0, 12.0, 7.0).looking_at(Vec3::ZERO, Vec3::Y),
         CascadeShadowConfigBuilder { num_cascades: 3, first_cascade_far_bound: 3.0, maximum_distance: 30.0, ..default() }.build(),

@@ -60,6 +60,88 @@ pub fn box_mesh(size: Vec3, at: Vec3, world_uv: bool) -> Mesh {
         .with_inserted_indices(Indices::U32(idx))
 }
 
+/// A box with rounded edges and corners of radius `r` (clamped to fit), same UV rules as `box_mesh`.
+/// Each face is a grid whose outer rows bend around the edges, so neighbouring faces meet seamlessly.
+pub fn rounded_box_mesh(size: Vec3, at: Vec3, r: f32, world_uv: bool) -> Mesh {
+    let h = size * 0.5;
+    let r = r.min(size.min_element() * 0.3);
+    if r < 0.001 {
+        return box_mesh(size, at, world_uv);
+    }
+    let inner = h - Vec3::splat(r);
+    // Sample positions along one axis of half-size `e`: the flat middle plus `K` rows through each rounding.
+    const K: usize = 3;
+    let samples = |e: f32| -> Vec<f32> {
+        let mut v = Vec::with_capacity(2 * K + 2);
+        for i in 0..=K {
+            v.push(-e + r * (1.0 - (std::f32::consts::FRAC_PI_2 * i as f32 / K as f32).cos()));
+        }
+        for i in (0..=K).rev() {
+            v.push(e - r * (1.0 - (std::f32::consts::FRAC_PI_2 * i as f32 / K as f32).cos()));
+        }
+        v
+    };
+    let faces = [
+        (Vec3::X, Vec3::NEG_Z, Vec3::NEG_Y),
+        (Vec3::NEG_X, Vec3::Z, Vec3::NEG_Y),
+        (Vec3::Y, Vec3::X, Vec3::Z),
+        (Vec3::NEG_Y, Vec3::X, Vec3::NEG_Z),
+        (Vec3::Z, Vec3::X, Vec3::NEG_Y),
+        (Vec3::NEG_Z, Vec3::NEG_X, Vec3::NEG_Y),
+    ];
+    let (mut pos, mut nor, mut uv, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::<u32>::new());
+    for (n, u, v) in faces {
+        let (eu, ev, en) = ((h * u).abs().max_element(), (h * v).abs().max_element(), (h * n).abs().max_element());
+        let (su, sv) = (samples(eu), samples(ev));
+        let base = pos.len() as u32;
+        let cols = su.len() as u32;
+        for b in &sv {
+            for a in &su {
+                // The point on the sharp box, pulled onto the rounded surface around the inner box.
+                let q = n * en + u * *a + v * *b;
+                let c = q.clamp(-inner, inner);
+                let d = (q - c).normalize_or(n);
+                let p = c + d * r;
+                pos.push(p.to_array());
+                nor.push(d.to_array());
+                if world_uv {
+                    let w = p + at;
+                    uv.push([w.dot(u), w.dot(v)]);
+                } else {
+                    uv.push([(*a / eu + 1.0) * 0.5, (*b / ev + 1.0) * 0.5]);
+                }
+            }
+        }
+        let ccw = u.cross(v).dot(n) > 0.0;
+        for j in 0..(sv.len() as u32 - 1) {
+            for i in 0..(cols - 1) {
+                let (a, b, c, d) = (base + j * cols + i, base + j * cols + i + 1, base + (j + 1) * cols + i + 1, base + (j + 1) * cols + i);
+                if ccw {
+                    idx.extend_from_slice(&[a, b, c, a, c, d]);
+                } else {
+                    idx.extend_from_slice(&[a, c, b, a, d, c]);
+                }
+            }
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+/// How round a part's edges are, by material (walls and floors stay sharp; furniture is softened).
+fn bevel(mat: Mat) -> f32 {
+    match mat {
+        Mat::Wall | Mat::Sky | Mat::Rug | Mat::Backsplash | Mat::PaintingHills | Mat::PaintingSea | Mat::PaintingFlowers => 0.0,
+        Mat::Curtain | Mat::Leaf => 0.02,
+        Mat::Fabric | Mat::Bed | Mat::Pillow | Mat::Sheet | Mat::Towel | Mat::Tablecloth => 0.04,
+        Mat::Stone | Mat::Steel | Mat::DarkSteel | Mat::Enamel | Mat::Glass => 0.008,
+        _ => 0.014,
+    }
+}
+
 /// Path of the optional model for an object, if the file is there.
 pub fn model_file(asset_root: &Path, name: &str) -> Option<String> {
     let rel = format!("models/{name}.glb");
@@ -100,7 +182,7 @@ pub fn spawn_parts(
         commands.spawn((
             HousePart,
             WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(file))),
-            Transform::from_translation(foot),
+            Transform::from_translation(foot).with_rotation(Quat::from_rotation_y(part.yaw)),
         ));
     }
     for part in &level.parts {
@@ -110,7 +192,7 @@ pub fn spawn_parts(
         let size = part.aabb.size();
         let center = part.aabb.center();
         let (mesh, scale) = match part.shape {
-            Shape::Box => (meshes.add(box_mesh(size, center, part.mat != Mat::Rug)), Vec3::ONE),
+            Shape::Box => (meshes.add(rounded_box_mesh(size, center, bevel(part.mat), !part.mat.face_uv())), Vec3::ONE),
             Shape::Cylinder => (cylinder.clone(), size),
             Shape::Ball => (ball.clone(), size),
         };
@@ -145,5 +227,22 @@ mod tests {
             let centre = (a + b + c) / 3.0;
             assert!(normal.dot(centre) > 0.0, "triangle faces inwards");
         }
+    }
+
+    #[test]
+    fn rounded_box_stays_inside_its_box_and_normals_point_out() {
+        let size = Vec3::new(0.8, 0.4, 0.3);
+        let m = rounded_box_mesh(size, Vec3::ZERO, 0.05, true);
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(pos)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(nor)) = m.attribute(Mesh::ATTRIBUTE_NORMAL) else { panic!() };
+        let h = size * 0.5 + Vec3::splat(1e-4);
+        for (p, n) in pos.iter().zip(nor) {
+            let (p, n) = (Vec3::from_array(*p), Vec3::from_array(*n));
+            assert!(p.abs().cmple(h).all(), "{p} outside");
+            assert!(p.dot(n) > 0.0 && (n.length() - 1.0).abs() < 1e-3);
+        }
+        // Face centres are still on the box faces; corners are cut.
+        assert!(pos.iter().any(|p| (p[0] - 0.4).abs() < 1e-5));
+        assert!(!pos.iter().any(|p| (p[0].abs() - 0.4).abs() < 1e-5 && (p[1].abs() - 0.2).abs() < 1e-5));
     }
 }

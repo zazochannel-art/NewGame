@@ -140,8 +140,11 @@ struct BannerText;
 struct HelpText;
 
 const HELP: &str = "W A S D: fugi   Shift: sprint (face zgomot!)   Ctrl: pas încet   C: ghemuit   Q: ascunde-te   Spațiu: sari\n\
-E: ia / lasă   Tab: inventar   Click: prinde cursorul   Esc: pauză și setări   Rotița: zoom   F1: ascunde   F10: grafică\n\
+E: ia / lasă   Tab: inventar   Click: prinde cursorul   Esc: pauză și setări   Rotița: zoom   F1: închide   F10: grafică\n\
 Fugi spre o față de masă, un prosop sau un cablu ca să te cațeri. Ascunde-te (Q) sub mese, sub pat, în cutie sau în dulap, dar nu sub ochii lui. Sus vezi ce face stăpânul și cât de atent e.";
+
+/// What the help panel shows when folded away (the default, so the screen stays clean).
+const HELP_SHORT: &str = "F1 – taste și ajutor";
 
 pub struct GamePlugin;
 
@@ -252,21 +255,21 @@ fn spawn_hud(mut commands: Commands, ui: Res<UiFont>) {
     commands.spawn((
         StatusText,
         Text::new(""),
-        font(20.0),
+        font(17.0),
         TextColor(Color::WHITE),
         Node {
             position_type: PositionType::Absolute,
             top: px(12),
             left: px(12),
             padding: UiRect::all(px(10)),
-            max_width: px(560),
+            max_width: px(470),
             ..default()
         },
         panel,
     ));
     commands.spawn((
         HelpText,
-        Text::new(HELP),
+        Text::new(HELP_SHORT),
         font(15.0),
         TextColor(Color::srgb(0.95, 0.95, 0.85)),
         Node {
@@ -490,7 +493,7 @@ fn hud(
     mut texts: ParamSet<(
         Single<&mut Text, With<StatusText>>,
         Single<(&mut Text, &mut Node), With<BannerText>>,
-        Single<&mut Node, With<HelpText>>,
+        Single<&mut Text, With<HelpText>>,
     )>,
 ) {
     if let Some((_, left)) = &mut game.banner {
@@ -538,11 +541,7 @@ fn hud(
     }
     if keys.just_pressed(KeyCode::F1) {
         let mut help = texts.p2();
-        help.display = if help.display == Display::None {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        help.0 = if help.0 == HELP_SHORT { HELP.into() } else { HELP_SHORT.into() };
     }
 }
 

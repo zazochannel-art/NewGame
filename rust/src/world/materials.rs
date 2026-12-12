@@ -41,6 +41,21 @@ pub enum Mat {
     Towel,
     Cable,
     Sheet,
+    Curtain,
+    Leaf,
+    Terracotta,
+    Backsplash,
+    /// Paintings: 0..1 UVs on each face (one picture per face).
+    PaintingHills,
+    PaintingSea,
+    PaintingFlowers,
+}
+
+impl Mat {
+    /// Materials whose picture is laid once per face (0..1 UVs) rather than tiled in metres.
+    pub fn face_uv(self) -> bool {
+        matches!(self, Mat::Rug | Mat::PaintingHills | Mat::PaintingSea | Mat::PaintingFlowers)
+    }
 }
 
 #[derive(Resource)]
@@ -194,6 +209,78 @@ fn rug_texture() -> Image {
     })
 }
 
+/// A little landscape: sky, sun, two rows of hills, a path.
+fn painting_hills() -> Image {
+    make_image(256, |u, v| {
+        let sky = lerp3([0.55, 0.75, 0.95], [0.95, 0.85, 0.65], v);
+        let sun = ((u - 0.72).powi(2) + (v - 0.28).powi(2)).sqrt() < 0.08;
+        let far = v > 0.55 + 0.06 * (u * 9.0).sin();
+        let near = v > 0.7 + 0.08 * (u * 5.0 + 1.0).cos();
+        let path = near && (u - 0.5 - (1.0 - v) * 0.6).abs() < 0.04 + (v - 0.7) * 0.2;
+        let n = fbm(u, v, 16, 51) * 0.1;
+        let c = if path {
+            [0.8, 0.7, 0.5]
+        } else if near {
+            [0.25 + n, 0.5 + n, 0.2]
+        } else if far {
+            [0.35 + n, 0.55 + n, 0.45]
+        } else if sun {
+            [1.0, 0.95, 0.7]
+        } else {
+            sky
+        };
+        frame(u, v, c)
+    })
+}
+
+/// The sea at dusk with a sailing boat.
+fn painting_sea() -> Image {
+    make_image(256, |u, v| {
+        let horizon = 0.55;
+        let mut c = if v < horizon { lerp3([0.25, 0.3, 0.6], [0.95, 0.55, 0.35], v / horizon) } else { lerp3([0.15, 0.3, 0.45], [0.05, 0.15, 0.3], (v - horizon) / (1.0 - horizon)) };
+        if v > horizon {
+            let wave = ((u * 40.0 + v * 90.0).sin() * 0.5 + 0.5) * 0.08;
+            c = [c[0] + wave, c[1] + wave, c[2] + wave];
+        }
+        let hull = v > 0.5 && v < 0.56 && (u - 0.35).abs() < 0.08 - (v - 0.5) * 0.6;
+        let sail = v > 0.3 && v < 0.5 && u > 0.35 && u < 0.35 + (v - 0.3) * 0.5;
+        if hull {
+            c = [0.25, 0.15, 0.1];
+        } else if sail {
+            c = [0.95, 0.92, 0.85];
+        }
+        frame(u, v, c)
+    })
+}
+
+/// Flowers in a vase.
+fn painting_flowers() -> Image {
+    make_image(256, |u, v| {
+        let mut c = lerp3([0.85, 0.8, 0.65], [0.7, 0.62, 0.5], v);
+        let vase = v > 0.6 && (u - 0.5).abs() < 0.1 + (v - 0.6) * 0.2;
+        if vase {
+            c = [0.3, 0.45, 0.65];
+        }
+        for (i, (x, y)) in [(0.4, 0.3), (0.5, 0.22), (0.6, 0.32), (0.45, 0.42), (0.57, 0.45)].iter().enumerate() {
+            let d = ((u - x).powi(2) + (v - y).powi(2)).sqrt();
+            if d < 0.07 {
+                c = [[0.9, 0.3, 0.3], [0.95, 0.8, 0.2], [0.85, 0.45, 0.7], [0.95, 0.6, 0.25], [0.9, 0.9, 0.9]][i];
+                if d < 0.025 {
+                    c = [0.5, 0.35, 0.1];
+                }
+            } else if v > *y && v < 0.62 && (u - x - (v - y) * (0.5 - x)).abs() < 0.006 {
+                c = [0.2, 0.45, 0.2];
+            }
+        }
+        frame(u, v, c)
+    })
+}
+
+/// A white mat around a painting.
+fn frame(u: f32, v: f32, c: [f32; 3]) -> [f32; 3] {
+    if u < 0.06 || u > 0.94 || v < 0.06 || v > 0.94 { [0.93, 0.91, 0.86] } else { c }
+}
+
 pub fn build(images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>) -> Materials {
     let mut tex = |img: Image| images.add(img);
     let plaster = tex(noise_texture([0.92, 0.88, 0.80], 0.05, 16, 1));
@@ -208,6 +295,12 @@ pub fn build(images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial
     let boards_img = tex(boards_texture());
     let carpet_img = tex(noise_texture([0.52, 0.40, 0.52], 0.15, 64, 4));
     let grass_img = tex(noise_texture([0.30, 0.52, 0.22], 0.2, 32, 5));
+    let curtain = tex(fabric_texture([0.86, 0.78, 0.62]));
+    let leaf = tex(noise_texture([0.2, 0.45, 0.18], 0.15, 16, 6));
+    let tiles_small = tiles_img.clone();
+    let hills = tex(painting_hills());
+    let sea = tex(painting_sea());
+    let flowers = tex(painting_flowers());
 
     let mut add = |color: Color, texture: Option<Handle<Image>>, rough: f32, metal: f32, scale: f32| {
         materials.add(StandardMaterial {
@@ -272,7 +365,15 @@ pub fn build(images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial
     map.insert(Mat::Bed, add3(bed, 0.95, 3.0));
     map.insert(Mat::Cardboard, add3(cardboard, 0.9, 2.0));
     map.insert(Mat::Rug, add3(rug, 0.98, 1.0)); // the rug mesh gets 0..1 UVs (one pattern per rug)
+    map.insert(Mat::Curtain, add3(curtain, 0.95, 3.0));
+    map.insert(Mat::Leaf, add3(leaf, 0.7, 3.0));
+    for (m, t) in [(Mat::PaintingHills, hills), (Mat::PaintingSea, sea), (Mat::PaintingFlowers, flowers)] {
+        map.insert(m, add3(t, 0.6, 1.0));
+    }
 
+
+    map.insert(Mat::Backsplash, materials.add(StandardMaterial { base_color_texture: Some(tiles_small), base_color: Color::srgb(0.85, 0.93, 0.95), perceptual_roughness: 0.15, uv_transform: Affine2::from_scale(Vec2::splat(1.0 / 0.15)), ..default() }));
+    map.insert(Mat::Terracotta, materials.add(StandardMaterial { base_color: Color::srgb(0.72, 0.38, 0.22), perceptual_roughness: 0.85, ..default() }));
     Materials {
         map,
         tiles: materials.add(StandardMaterial { base_color_texture: Some(tiles_img), perceptual_roughness: 0.3, uv_transform: Affine2::from_scale(Vec2::splat(1.0 / 0.4)), ..default() }),
