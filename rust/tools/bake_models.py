@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Fit Kenney (CC0) GLB models to the game's furniture boxes.
 
-Usage: bake_models.py <kenney 3d dir> <out dir> < boxes.txt
+Usage: bake_models.py <sources dir> <out dir> < boxes.txt
+<sources dir> holds `kenney/` (Kenney's 3d folder: furniture/, food/) and `polyhaven/` (Poly Haven
+models as glTF folders, e.g. the zuujis-cc0/polyhaven-models-furniture mirror on GitHub, 2k).
+A .gltf source is packed into one .glb with its .bin and textures inside.
 boxes.txt holds the lines printed by `cargo test dump_model_boxes -- --ignored --nocapture`
 ("BOX name sx sy sz yaw"). Each mapped model gets a new root node that scales it to the box
 (in the model's own frame, so a box turned by +-90 degrees swaps x and z) and moves its bottom
@@ -9,25 +12,27 @@ centre to the origin, which is what the game expects. Only the JSON chunk change
 """
 import json, math, struct, sys
 
-# object -> (file, fit): fit "xyz" stretches to the whole box, "xz" keeps the model's proportions in
+# object -> (file, fit[, turn degrees]): fit "xyz" stretches to the whole box, "xz" keeps the model's proportions in
 # height (for objects whose collider is only the low, solid part, like the armchair seat).
 MAP = {
-    "chair": ("furniture/chair.glb", "xyz"),
-    "kitchen_table": ("furniture/table.glb", "xyz"),
-    "dining_table": ("furniture/tableCloth.glb", "xyz"),
-    "fridge": ("furniture/kitchenFridgeLarge.glb", "xyz"),
-    "bin": ("furniture/trashcan.glb", "xyz"),
-    "sofa": ("furniture/loungeSofa.glb", "xyz"),
-    "armchair": ("furniture/loungeChair.glb", "xz"),
-    "coffee_table": ("furniture/tableCoffee.glb", "xyz"),
-    "tv_stand": ("furniture/cabinetTelevision.glb", "xyz"),
-    "tv": ("furniture/televisionModern.glb", "xyz"),
-    "bed": ("furniture/bedDouble.glb", "xyz"),
-    "nightstand": ("furniture/cabinetBedDrawerTable.glb", "xyz"),
-    "dresser": ("furniture/sideTableDrawers.glb", "xyz"),
-    "bookshelf": ("furniture/bookcaseOpen.glb", "xyz"),
-    "item_cheese": ("food/cheese.glb", "xyz"),
-    "item_cookie": ("food/cookie-chocolate.glb", "xyz"),
+    # Realistic (Poly Haven, CC0, 2k PBR textures).
+    "chair": ("polyhaven/painted_wooden_chair_02/2k/painted_wooden_chair_02_2k.gltf", "xyz"),
+    "kitchen_table": ("polyhaven/WoodenTable_01/2k/WoodenTable_01_2k.gltf", "xyz"),
+    "dining_table": ("polyhaven/dining_table/2k/dining_table_2k.gltf", "xyz"),
+    "sofa": ("polyhaven/sofa_03/2k/sofa_03_2k.gltf", "xyz"),
+    "armchair": ("polyhaven/ArmChair_01/2k/ArmChair_01_2k.gltf", "xz"),
+    "coffee_table": ("polyhaven/modern_coffee_table_01/2k/modern_coffee_table_01_2k.gltf", "xyz", 90),
+    "tv_stand": ("polyhaven/modern_wooden_cabinet/2k/modern_wooden_cabinet_2k.gltf", "xyz"),
+    "bed": ("polyhaven/GothicBed_01/2k/GothicBed_01_2k.gltf", "xz"),
+    "nightstand": ("polyhaven/ClassicNightstand_01/2k/ClassicNightstand_01_2k.gltf", "xyz"),
+    "dresser": ("polyhaven/GothicCommode_01/2k/GothicCommode_01_2k.gltf", "xyz"),
+    "bookshelf": ("polyhaven/wooden_bookshelf_worn/2k/wooden_bookshelf_worn_2k.gltf", "xyz"),
+    # Kenney (CC0), where Poly Haven has nothing that fits.
+    "fridge": ("kenney/furniture/kitchenFridgeLarge.glb", "xyz"),
+    "bin": ("kenney/furniture/trashcan.glb", "xyz"),
+    "tv": ("kenney/furniture/televisionModern.glb", "xyz"),
+    "item_cheese": ("kenney/food/cheese.glb", "xyz"),
+    "item_cookie": ("kenney/food/cookie-chocolate.glb", "xyz"),
 }
 
 # Things that are not level objects (mission pickups), with the size they should have in the game.
@@ -39,6 +44,36 @@ def read_glb(path):
     n = struct.unpack("<I", b[12:16])[0]
     j = json.loads(b[20:20 + n])
     return j, b[20 + n:]
+
+
+def read_gltf(path):
+    """A .gltf with external .bin and images, packed into (json, BIN chunk) like read_glb."""
+    import os
+    base = os.path.dirname(path)
+    j = json.load(open(path))
+    blob = bytearray()
+
+    def add(data):
+        while len(blob) % 8:
+            blob.append(0)
+        off = len(blob)
+        blob.extend(data)
+        return off
+
+    offsets = [add(open(os.path.join(base, b["uri"]), "rb").read()) for b in j["buffers"]]
+    for v in j.get("bufferViews", []):
+        v["byteOffset"] = v.get("byteOffset", 0) + offsets[v["buffer"]]
+        v["buffer"] = 0
+    for img in j.get("images", []):
+        uri = img.pop("uri")
+        data = open(os.path.join(base, uri), "rb").read()
+        j.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": add(data), "byteLength": len(data)})
+        img["bufferView"] = len(j["bufferViews"]) - 1
+        img["mimeType"] = "image/png" if uri.lower().endswith(".png") else "image/jpeg"
+    while len(blob) % 4:
+        blob.append(0)
+    j["buffers"] = [{"byteLength": len(blob)}]
+    return j, struct.pack("<I", len(blob)) + b"BIN\0" + bytes(blob)
 
 
 def write_glb(path, j, rest):
@@ -103,8 +138,13 @@ def main():
         sx, sy, sz, yaw = map(float, parts[2:])
         if abs(math.sin(yaw)) > 0.7:
             sx, sz = sz, sx
-        file, fit = MAP[name]
-        j, rest = read_glb(f"{src}/{file}")
+        file, fit, *turn = MAP[name]
+        j, rest = (read_gltf if file.endswith(".gltf") else read_glb)(f"{src}/{file}")
+        if turn:  # turn the model about Y first (degrees), e.g. a table modelled along Z
+            scene = j["scenes"][j.get("scene", 0)]
+            a = math.radians(turn[0]) * 0.5
+            j["nodes"].append({"name": "turn", "rotation": [0, math.sin(a), 0, math.cos(a)], "children": scene["nodes"]})
+            scene["nodes"] = [len(j["nodes"]) - 1]
         lo, hi = bounds(j)
         size = [hi[k] - lo[k] for k in range(3)]
         k = [sx / size[0], sy / size[1], sz / size[2]]
@@ -114,12 +154,12 @@ def main():
         scene = j["scenes"][j.get("scene", 0)]
         j["nodes"].append({"name": f"fit_{name}", "scale": k, "translation": [-c[i] * k[i] for i in range(3)], "children": scene["nodes"]})
         scene["nodes"] = [len(j["nodes"]) - 1]
-        j.setdefault("asset", {})["copyright"] = "Kenney (kenney.nl), CC0"
+        j.setdefault("asset", {})["copyright"] = ("Poly Haven (polyhaven.com)" if file.startswith("polyhaven") else "Kenney (kenney.nl)") + ", CC0"
         write_glb(f"{out}/{name}.glb", j, rest)
         if any(img.get("uri", "").startswith("Textures/") for img in j.get("images", [])):
             import os, shutil
             os.makedirs(f"{out}/Textures", exist_ok=True)
-            shutil.copy(f"{src}/{file.split('/')[0]}/Textures/colormap.png", f"{out}/Textures/colormap.png")
+            shutil.copy(f"{src}/{'/'.join(file.split('/')[:2])}/Textures/colormap.png", f"{out}/Textures/colormap.png")
         print(f"{name:14} <- {file:40} model {size[0]:.2f}x{size[1]:.2f}x{size[2]:.2f}  scale {k[0]:.2f},{k[1]:.2f},{k[2]:.2f}")
 
 
