@@ -24,15 +24,40 @@ Teste (logica fermei, piața, terenul): `cargo test`.
 |---|---|
 | Click / Esc | prinde / eliberează mouse-ul (mouse-ul rotește camera) |
 | W A S D | mers pe jos sau condus tractorul |
-| Shift | alergi |
+| Shift | alergi (pe jos) / TURBO 48 km/h (tractor, cu unealta ridicată, arde de 3 ori mai multă motorină) |
 | Spațiu | sari (pe jos) / frână de mână (tractor) |
 | E | urcă / coboară din tractor; la siloz: descarcă buncărul tractorului, apoi vinde grâul; la pompă: plinul |
 | T | schimbă unealta: plug → semănătoare → combină |
 | Q | coboară / ridică unealta (coborâtă lucrează pământul, viteza maximă scade la 14 km/h) |
 | Rotița | zoom cameră |
 | F1 | ascunde / arată ajutorul |
+| F2 | arcade (misiuni) pornit / oprit: oprit = ferma liberă |
+| Enter | joc nou după „Joc terminat” |
 | F8 (ținut) | timpul merge de 20 ori mai repede |
 | F9 | tot grâul semănat se coace imediat (ca `LIRipenFields` din UE) |
+
+## Arcade: misiuni
+
+Jocul pornește în modul arcade: un șir de misiuni cu timp limită. Fiecare misiune își pregătește singură
+câmpul, grâul și unealta, iar tractorul primește plinul. O săgeată portocalie deasupra ta arată ținta.
+
+| # | Misiune | Ce faci (nivelul 1) |
+|---|---|---|
+| 1 | Încălzirea | treci cu tractorul prin 6 porți aurii pe drumul mare (50 s) |
+| 2 | Arătura fulger | ară 30 de petice pe câmpul 1 (75 s) |
+| 3 | Semănătorul grăbit | seamănă 30 de petice pe câmpul 2 (75 s) |
+| 4 | Recolta de aur | recoltează 500 kg pe câmpul 3 (80 s) |
+| 5 | Livrare expres | descarcă 600 kg în siloz (55 s) |
+| 6 | Vânătoarea de monede | adună 10 monede de aur din vale (100 s) |
+| 7 | Raliul văii | 12 porți pe drumul de centură (110 s) |
+
+- **Scor**: puncte pentru fiecare poartă, petic, kg sau monedă; **combo** până la x5 dacă lucrezi fără
+  pauze mai lungi de 3 s; la final bonus de timp și 1-3 stele. Ferma primește și monede ca premiu.
+- **Vieți**: 3. Timpul expirat costă o viață și reiei misiunea; la 0 vieți jocul se termină (Enter = joc nou).
+- **Niveluri**: după misiunea 7 o iei de la capăt cu nivelul următor: mai multă muncă, mai puțin timp,
+  punctele se înmulțesc cu nivelul, iar tu primești o viață în plus (cel mult 5).
+- **Record**: se salvează în `arcade_record.txt`, lângă `lost_island.exe`.
+- Pentru capturi: `LI_MISSION=4` pornește direct de la misiunea 4; `LI_SCENE=gates` conduce singur prin porți.
 
 ## Ce e portat
 
@@ -69,4 +94,5 @@ Teste (logica fermei, piața, terenul): `cargo test`.
 | `src/player.rs` | fermierul, camera, tasta E | `LICharacter`, `LIPlayerController` |
 | `src/scenery.rs` | siloz, hambar, casă, pompă, copaci, soare | `LIGameMode::SpawnFarm`, `LIFuelPump` |
 | `src/hud.rs` | textele de pe ecran | `LIHUD` |
+| `src/missions.rs` | modul arcade: misiuni, porți, monede, scor, combo, vieți, record | – (nou în portul Rust) |
 | `src/demo.rs` | capturi automate (`LI_SHOT=poza.png LI_SCENE=field`) | `LIArtShots` |

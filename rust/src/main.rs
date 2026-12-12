@@ -6,6 +6,7 @@
 mod demo;
 mod farm;
 mod hud;
+mod missions;
 mod noise;
 mod player;
 mod scenery;
@@ -34,6 +35,7 @@ fn main() {
             tractor::TractorPlugin,
             player::PlayerPlugin,
             hud::HudPlugin,
+            missions::ArcadePlugin,
             demo::DemoPlugin,
         ))
         .run();

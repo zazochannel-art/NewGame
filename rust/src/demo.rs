@@ -1,7 +1,8 @@
 //! Scripted shots for checking the game without playing it: `LI_SHOT=out.png LI_SCENE=field cargo run`
 //! sets up a scene, waits for the frame to settle, saves a screenshot and quits.
 //! Scenes: `yard` (start), `field` (every crop stage), `drive` (tractor drives off),
-//! `harvest` (holds W with the harvester down over a ripe field and logs the grain bin).
+//! `harvest` (holds W with the harvester down over a ripe field and logs the grain bin),
+//! `gates` (arcade mission 1: drives east along the main road through the first gates, logs the score).
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -44,10 +45,26 @@ fn run_shot(
     mut tractor: Single<(&mut Tractor, &mut Transform)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut exit: MessageWriter<AppExit>,
+    arcade: Res<crate::missions::Arcade>,
+    mut gates_shot: Local<Option<u32>>,
 ) {
     shot.frame += 1;
     if shot.frame == 2 {
         match shot.scene.as_str() {
+            "gates" => {
+                // In the tractor on the main road, facing east toward the gates.
+                let (t, tf) = &mut *tractor;
+                t.yaw = -std::f32::consts::FRAC_PI_2;
+                let p = Vec2::new(4.0, 0.0);
+                tf.translation = Vec3::new(p.x, terrain.height_at(p), p.y);
+                tf.rotation = Quat::from_rotation_y(t.yaw);
+                driving.0 = true;
+                *rig = CameraRig {
+                    yaw: 1.9,
+                    pitch: 0.3,
+                    distance: 12.0,
+                };
+            }
             "field" => {
                 // Field 1: rows in every stage, tractor with the harvester at its edge.
                 let f = &mut farm.fields[0];
@@ -134,7 +151,34 @@ fn run_shot(
             );
         }
     }
-    let shot_frame = if shot.scene == "harvest" { 400 } else { 120 };
+    let mut shot_frame = if shot.scene == "harvest" { 400 } else { 120 };
+    if shot.scene == "gates" {
+        // Drive once the mission clock runs; the shot is taken 6.5 s into it.
+        if arcade.running_for > 6.5 && gates_shot.is_none() {
+            *gates_shot = Some(shot.frame);
+        }
+        shot_frame = gates_shot.unwrap_or(u32::MAX - 100);
+        if arcade.phase == crate::missions::Phase::Running {
+            keys.press(KeyCode::KeyW);
+            if shot.frame.is_multiple_of(30) {
+                let (t, tf) = &*tractor;
+                println!(
+                    "frame {} x {:.1} speed {:.1} gates {} / {} score {} combo x{} time left {:.1}",
+                    shot.frame,
+                    tf.translation.x,
+                    t.speed,
+                    arcade.progress,
+                    arcade.goal,
+                    arcade.score,
+                    arcade.combo.multiplier(),
+                    arcade.time_left
+                );
+            }
+        }
+        if shot.frame > 3000 {
+            exit.write(AppExit::Success);
+        }
+    }
     if shot.frame == shot_frame {
         commands
             .spawn(Screenshot::primary_window())

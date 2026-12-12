@@ -21,13 +21,33 @@ Click: prinde mouse-ul   Esc: eliberează\n\
 W A S D: mers / condus   Shift: alergi   Spațiu: sari / frână de mână\n\
 E: urcă/coboară, descarcă și vinde la siloz, alimentează la pompă\n\
 T: schimbă unealta (plug, semănătoare, combină)   Q: coboară/ridică unealta\n\
-Rotița: zoom   F1: ascunde ajutorul   F8 (ținut): timp x20   F9: coace tot grâul";
+Shift în tractor: TURBO (cu unealta ridicată)   Rotița: zoom\n\
+F2: arcade (misiuni) pornit / oprit   Enter: joc nou după „Joc terminat”\n\
+F1: ascunde ajutorul   F8 (ținut): timp x20   F9: coace tot grâul";
+
+/// The game's UI font (Fira Sans, with the Romanian letters), shared with the arcade panels.
+#[derive(Resource, Clone)]
+pub struct UiFont(pub Handle<Font>);
+
+impl UiFont {
+    pub fn at(&self, size: f32) -> TextFont {
+        TextFont {
+            font: self.0.clone().into(),
+            font_size: FontSize::Px(size),
+            ..default()
+        }
+    }
+}
+
+/// Startup set that creates the font; UI built by other plugins runs after it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HudSetup;
 
 pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_hud)
+        app.add_systems(Startup, spawn_hud.in_set(HudSetup))
             .add_systems(Update, update_hud);
     }
 }
@@ -47,11 +67,9 @@ fn spawn_hud(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     let fira = fonts.add(Font::from_bytes(
         include_bytes!("../assets/fonts/FiraSans-Medium.ttf").to_vec(),
     ));
-    let font = |size: f32| TextFont {
-        font: fira.clone().into(),
-        font_size: FontSize::Px(size),
-        ..default()
-    };
+    let ui_font = UiFont(fira);
+    commands.insert_resource(ui_font.clone());
+    let font = |size: f32| ui_font.at(size);
     commands.spawn((
         StatusText,
         Text::new(""),
@@ -142,8 +160,9 @@ fn update_hud(
     );
     if driving.0 {
         s += &format!(
-            "\nTractor: {:.0} km/h\nUnealtă: {} ({})\nBuncăr: {} / {} kg\nMotorină: {:.0} / {:.0} L{}\n",
+            "\nTractor: {:.0} km/h{}\nUnealtă: {} ({})\nBuncăr: {} / {} kg\nMotorină: {:.0} / {:.0} L{}\n",
             tractor.speed.abs() * 3.6,
+            if tractor.turbo { "  TURBO!" } else { "" },
             tractor.tool.name(),
             if tractor.lowered {
                 "coborâtă"

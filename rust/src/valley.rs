@@ -83,6 +83,16 @@ pub fn floor_at(p: Vec2) -> f32 {
     FLOOR_HEIGHT + fbm(n * 1.3 + DETAIL_OFFSET * 0.5, 2) * ROLLING_HEIGHT
 }
 
+/// A point on the middle of the loop road at `angle` (atan2 of z, x).
+pub fn ring_road_point(angle: f32) -> Vec2 {
+    Vec2::new(angle.cos(), angle.sin()) * ring_road_radius(angle)
+}
+
+/// The z of the middle of the main road at `x` (straight through the yard, an S-bend outside it).
+pub fn main_road_z(x: f32) -> f32 {
+    9.0 * (x / 52.0).sin() * smoothstep(YARD_HALF, YARD_HALF * 2.0, x.abs())
+}
+
 fn ring_road_radius(angle: f32) -> f32 {
     RADIUS
         * RING_ROAD
@@ -102,8 +112,7 @@ pub fn road_weight(p: Vec2) -> f32 {
         std::f32::consts::PI
     });
     let main_distance = if p.x.abs() < main_end {
-        let center = 9.0 * (p.x / 52.0).sin() * smoothstep(YARD_HALF, YARD_HALF * 2.0, p.x.abs());
-        (p.y - center).abs()
+        (p.y - main_road_z(p.x)).abs()
     } else {
         f32::MAX
     };

@@ -243,6 +243,15 @@ impl Farm {
         }
     }
 
+    /// Arcade missions: every patch of one field is put in `state` (ripe wheat counts as just ripe).
+    pub fn set_field(&mut self, field: usize, state: CellState) {
+        let progress = if state == CellState::Ripe { 1.0 } else { 0.0 };
+        for (ci, cell) in self.fields[field].cells.iter_mut().enumerate() {
+            *cell = Cell { state, progress };
+            self.dirty.push((field, ci));
+        }
+    }
+
     /// Debug (UE console `LIRipenFields`): every sown or growing cell becomes ripe now.
     pub fn ripen_all(&mut self) {
         for (fi, field) in self.fields.iter_mut().enumerate() {
