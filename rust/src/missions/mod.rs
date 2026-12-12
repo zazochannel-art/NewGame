@@ -132,6 +132,10 @@ pub struct Trap {
     cooldown: f32,
 }
 
+/// The trap is a ready-made model: its snapped steel bar is hidden while it is armed.
+#[derive(Component)]
+struct TrapModel;
+
 #[derive(Component)]
 struct StatusText;
 #[derive(Component)]
@@ -217,23 +221,33 @@ fn spawn_loot(
         perceptual_roughness: 0.3,
         ..default()
     });
+    let trap_model = crate::world::objects::model_file(&root.0, "trap");
     for p in [
         Vec2::new(-2.4, -1.4),
         Vec2::new(2.2, 0.6),
         Vec2::new(-4.0, 0.9),
         Vec2::new(5.4, -2.0),
     ] {
-        commands.spawn((
-            Trap { cooldown: 0.0 },
-            Mesh3d(board.clone()),
-            MeshMaterial3d(wood.clone()),
-            Transform::from_xyz(p.x, 0.008, p.y),
-            children![(
-                Mesh3d(bar.clone()),
-                MeshMaterial3d(steel.clone()),
-                Transform::from_xyz(0.0, 0.012, -0.05)
-            )],
-        ));
+        // The steel bar is the first child (it snaps); a ready-made trap model replaces the board and its
+        // own armed bar, so the steel bar then only shows when the trap has snapped.
+        let bar_part = (Mesh3d(bar.clone()), MeshMaterial3d(steel.clone()), Transform::from_xyz(0.0, 0.012, -0.05));
+        match &trap_model {
+            Some(file) => {
+                commands.spawn((
+                    Trap { cooldown: 0.0 },
+                    TrapModel,
+                    Transform::from_xyz(p.x, 0.0, p.y),
+                    Visibility::Visible,
+                    children![(bar_part.0, bar_part.1, bar_part.2.with_translation(Vec3::new(0.0, 0.02, -0.05)), Visibility::Hidden), (
+                        WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(file.clone()))),
+                        Transform::default()
+                    )],
+                ));
+            }
+            None => {
+                commands.spawn((Trap { cooldown: 0.0 }, Mesh3d(board.clone()), MeshMaterial3d(wood.clone()), Transform::from_xyz(p.x, 0.008, p.y), children![bar_part]));
+            }
+        }
     }
 }
 
@@ -341,19 +355,22 @@ fn traps(
     mut caught: MessageWriter<Caught>,
     mut sfx: MessageWriter<PlaySfx>,
     mouse: Single<(&Milo, &Transform)>,
-    mut traps: Query<(&mut Trap, &Transform, &Children)>,
-    mut bars: Query<&mut Transform, (Without<Trap>, Without<Milo>)>,
+    mut traps: Query<(&mut Trap, &Transform, &Children, Has<TrapModel>)>,
+    mut bars: Query<(&mut Transform, &mut Visibility), (Without<Trap>, Without<Milo>)>,
     mut game: ResMut<Game>,
 ) {
     let (m, mtf) = *mouse;
-    for (mut trap, tf, children) in &mut traps {
+    for (mut trap, tf, children, model) in &mut traps {
         trap.cooldown = (trap.cooldown - time.delta_secs()).max(0.0);
         let snapped = trap.cooldown > 2.0;
         if let Some(bar) = children.first()
-            && let Ok(mut b) = bars.get_mut(*bar)
+            && let Ok((mut b, mut vis)) = bars.get_mut(*bar)
         {
             b.translation.z = if snapped { 0.07 } else { -0.05 };
-            b.translation.y = if snapped { 0.02 } else { 0.012 };
+            b.translation.y = if snapped { 0.02 } else { 0.012 } + if model { 0.008 } else { 0.0 };
+            if model {
+                *vis = if snapped { Visibility::Inherited } else { Visibility::Hidden };
+            }
         }
         if trap.cooldown <= 0.0
             && m.invulnerable <= 0.0

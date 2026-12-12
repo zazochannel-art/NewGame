@@ -32,7 +32,21 @@ MAP = {
     "bin": ("kenney/furniture/trashcan.glb", "xyz"),
     "tv": ("kenney/furniture/televisionModern.glb", "xyz"),
     "item_cheese": ("kenney/food/cheese.glb", "xyz"),
-    "item_cookie": ("kenney/food/cookie-chocolate.glb", "xyz"),
+    # More Poly Haven (other categories of the same mirror, linked as ph_<category>) and ambientCG scans
+    # (CC0, converted from .obj by tools/blender_obj_to_glb.py).
+    "item_cookie": ("ambientcg/3DCookie001.glb", "xz"),
+    "trap": ("ph_tools/mousetrap/2k/mousetrap_2k.gltf", "xz"),
+    "toy_box": ("ph_containers/treasure_chest/2k/treasure_chest_2k.gltf", "xyz"),
+    "plate": ("ph_food/carved_wooden_plate/2k/carved_wooden_plate_2k.gltf", "xz"),
+    "bread": ("ambientcg/3DBread001.glb", "y"),
+    "apple": ("ph_food/food_apple_01/2k/food_apple_01_2k.gltf", "y"),
+    "alarm_clock": ("ph_electronics/alarm_clock_01/2k/alarm_clock_01_2k.gltf", "y"),
+    "books": ("ph_office/book_encyclopedia_set_01/2k/book_encyclopedia_set_01_2k.gltf", "xyz"),
+    "desk_lamp": ("ph_lighting/desk_lamp_arm_01/2k/desk_lamp_arm_01_2k.gltf", "y"),
+    "chess": ("ph_leisure/chess_set/2k/chess_set_2k.gltf", "xz"),
+    "pillows": ("ph_decor/throw_pillows_01/2k/throw_pillows_01_2k.gltf", "y"),
+    "tea_set": ("ph_food/tea_set_01/2k/tea_set_01_2k.gltf", "xz"),
+    "vase": ("ph_decor/ceramic_vase_02/2k/ceramic_vase_02_2k.gltf", "y"),
     # Milo: Quaternius' platformer character (CC0) made into a mouse on two legs by
     # tools/blender_milo_biped.py (round ears, nose, whiskers, tail), clips Idle/Walk/Run/Jump; turned to
     # face -Z and scaled by its height. (The four-legged Rat version: tools/blender_milo_ultra.py, fit "z", 180, -0.45.)
@@ -40,7 +54,7 @@ MAP = {
 }
 
 # Things that are not level objects (mission pickups), with the size they should have in the game.
-EXTRA = ["BOX milo 0.09 0.13 0.09 0", "BOX item_cheese 0.11 0.04 0.11 0", "BOX item_cookie 0.09 0.03 0.09 0"]
+EXTRA = ["BOX trap 0.12 0.03 0.22 0", "BOX milo 0.09 0.13 0.09 0", "BOX item_cheese 0.11 0.04 0.11 0", "BOX item_cookie 0.09 0.03 0.09 0"]
 
 
 def read_glb(path):
@@ -50,7 +64,23 @@ def read_glb(path):
     return j, b[20 + n:]
 
 
-def read_gltf(path):
+def shrink(data, uri, max_px):
+    """Scale an image down so neither side exceeds max_px (small props need no 2k textures)."""
+    import io
+    from PIL import Image
+    im = Image.open(io.BytesIO(data))
+    if max(im.size) <= max_px:
+        return data
+    im.thumbnail((max_px, max_px), Image.LANCZOS)
+    out = io.BytesIO()
+    if uri.lower().endswith(".png"):
+        im.save(out, "PNG", optimize=True)
+    else:
+        im.convert("RGB").save(out, "JPEG", quality=90)
+    return out.getvalue()
+
+
+def read_gltf(path, max_px=None):
     """A .gltf with external .bin and images, packed into (json, BIN chunk) like read_glb."""
     import os
     base = os.path.dirname(path)
@@ -71,6 +101,8 @@ def read_gltf(path):
     for img in j.get("images", []):
         uri = img.pop("uri")
         data = open(os.path.join(base, uri), "rb").read()
+        if max_px:
+            data = shrink(data, uri, max_px)
         j.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": add(data), "byteLength": len(data)})
         img["bufferView"] = len(j["bufferViews"]) - 1
         img["mimeType"] = "image/png" if uri.lower().endswith(".png") else "image/jpeg"
@@ -149,7 +181,10 @@ def main():
         file, fit, *opt = MAP[name]
         turn = opt[:1]
         pivot_z = opt[1] if len(opt) > 1 else None
-        j, rest = (read_gltf if file.endswith(".gltf") else read_glb)(f"{src}/{file}")
+        # Texture size by object size: 2k for furniture, less for things that fit in a hand.
+        big = max(sx, sy, sz)
+        max_px = None if big >= 0.6 else 1024 if big >= 0.25 else 512
+        j, rest = read_gltf(f"{src}/{file}", max_px) if file.endswith(".gltf") else read_glb(f"{src}/{file}")
         if turn:  # turn the model about Y first (degrees), e.g. a table modelled along Z
             scene = j["scenes"][j.get("scene", 0)]
             a = math.radians(turn[0]) * 0.5
@@ -168,7 +203,9 @@ def main():
         scene = j["scenes"][j.get("scene", 0)]
         j["nodes"].append({"name": f"fit_{name}", "scale": k, "translation": [-c[i] * k[i] for i in range(3)], "children": scene["nodes"]})
         scene["nodes"] = [len(j["nodes"]) - 1]
-        j.setdefault("asset", {})["copyright"] = ("Poly Haven (polyhaven.com)" if file.startswith("polyhaven") else "Kenney (kenney.nl)") + ", CC0"
+        author = {"polyhaven": "Poly Haven (polyhaven.com)", "ph": "Poly Haven (polyhaven.com)", "kenney": "Kenney (kenney.nl)",
+                  "ambientcg": "ambientCG (ambientcg.com)", "blender": "Quaternius (quaternius.com), edited"}
+        j.setdefault("asset", {})["copyright"] = author[file.split("/")[0].split("_")[0]] + ", CC0"
         write_glb(f"{out}/{name}.glb", j, rest)
         if any(img.get("uri", "").startswith("Textures/") for img in j.get("images", [])):
             import os, shutil

@@ -509,13 +509,16 @@ impl Level {
         self.chair(-3.6, -3.9, -1.0, Mat::DarkWood);
         self.chair(-5.2, -3.0, 1.0, Mat::DarkWood);
         self.chair(-2.8, -3.1, -1.0, Mat::DarkWood);
-        // Plates, a mug, bread, an apple (the cheese is a pickup, see missions).
-        self.object("table_food");
+        // Plates, a mug, bread, an apple (the cheese is a pickup, see missions). Each its own model.
         for (x, z) in [(-4.4, -2.75), (-3.6, -3.25)] {
+            self.object("plate");
             self.decor(Aabb::block(x, z, 0.26, 0.26, 0.78, 0.795), Shape::Cylinder, Mat::Ceramic);
         }
+        self.plain();
         self.decor(Aabb::block(-3.4, -2.75, 0.09, 0.09, 0.78, 0.88), Shape::Cylinder, Mat::Mug);
+        self.object("bread");
         self.decor(Aabb::block(-4.65, -3.2, 0.3, 0.14, 0.78, 0.88), Shape::Ball, Mat::Bread);
+        self.object("apple");
         self.decor(Aabb::block(-3.6, -3.25, 0.08, 0.08, 0.795, 0.875), Shape::Ball, Mat::Apple);
 
         // Pedal bin in the corner by the fridge: the mouse can hide in the gap between them.
@@ -587,6 +590,18 @@ impl Level {
         self.decor(Aabb::block(7.75, 0.5, 0.08, 1.4, 0.55, 1.35), Shape::Box, Mat::Screen);
         self.object("dining_table");
         self.table(5.5, 3.5, 1.4, 0.9, 0.74, Mat::Wood);
+        // Small things on the furniture (looks only, Milo walks through them).
+        self.prop("chess", 0.0, Aabb::block(4.4, -3.2, 0.34, 0.34, 0.42, 0.5), Shape::Box, Mat::DarkWood);
+        self.prop("pillows", 0.0, Aabb::block(4.35, -5.42, 0.85, 0.3, 0.45, 0.85), Shape::Ball, Mat::Pillow);
+        self.prop("tea_set", 0.0, Aabb::block(5.4, 3.45, 0.5, 0.28, 0.74, 0.9), Shape::Cylinder, Mat::Ceramic);
+        self.prop("vase", 0.0, Aabb::block(6.0, 3.75, 0.13, 0.13, 0.74, 1.0), Shape::Cylinder, Mat::Ceramic);
+        self.plain();
+    }
+
+    /// A small decoration with its own model (and a simple shape when the model is missing).
+    fn prop(&mut self, model: &'static str, yaw: f32, b: Aabb, shape: Shape, mat: Mat) {
+        self.object_facing(model, yaw);
+        self.decor(b, shape, mat);
     }
 
     fn bedroom(&mut self) {
@@ -606,6 +621,10 @@ impl Level {
         self.solid(Aabb::block(-3.0, 5.6, 1.2, 0.6, 0.0, 1.0), Mat::Wood);
         self.object_facing("bookshelf", std::f32::consts::PI);
         self.solid(Aabb::block(-1.85, 5.7, 0.8, 0.4, 0.0, 1.45), Mat::DarkWood);
+        let back = std::f32::consts::PI;
+        self.prop("alarm_clock", back, Aabb::block(-6.2, 4.85, 0.11, 0.07, 0.6, 0.73), Shape::Cylinder, Mat::Steel);
+        self.prop("books", back, Aabb::block(-3.3, 5.75, 0.5, 0.17, 1.0, 1.24), Shape::Box, Mat::Wood);
+        self.prop("desk_lamp", back, Aabb::block(-3.45, 5.5, 0.18, 0.3, 1.0, 1.45), Shape::Cylinder, Mat::Steel);
         self.plain();
     }
 
