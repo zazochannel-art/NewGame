@@ -8,7 +8,7 @@ pub mod movement;
 use bevy::prelude::*;
 
 use crate::ui::Paused;
-use crate::world::house::GARDEN_START;
+use crate::world::house::{GARDEN_START, HideKind};
 
 /// Footprint radius and standing/crouched height, in metres (a mouse is about 12 cm long).
 pub const RADIUS: f32 = 0.07;
@@ -41,6 +41,8 @@ pub struct Milo {
     /// Speed multiplier from carrying something heavy and from hunger (set by `survival`).
     pub speed_scale: f32,
     pub can_sprint: bool,
+    /// Hiding in a hiding spot (Q): can't move, can't be seen.
+    pub hidden: Option<HideKind>,
 }
 
 impl Default for Milo {
@@ -61,6 +63,7 @@ impl Default for Milo {
             invulnerable: 0.0,
             speed_scale: 1.0,
             can_sprint: true,
+            hidden: None,
         }
     }
 }

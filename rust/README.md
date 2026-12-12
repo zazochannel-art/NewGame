@@ -13,7 +13,7 @@ camera, sight, settings, meshes).
 
 ## Controls
 WASD move · Mouse look (click to grab) · Space jump (hold for higher) · Left Shift sprint (noisy) ·
-Left Ctrl walk · C crouch (quiet) · E pick up / carry / drop · Tab inventory (1-8 select, F eat, X drop) · Wheel camera zoom · Esc pause + settings ·
+Left Ctrl walk · C crouch (quiet) · Q hide in a hiding spot · E pick up / carry / drop · Tab inventory (1-8 select, F eat, X drop) · Wheel camera zoom · Esc pause + settings ·
 F10 graphics quality · F1 hide help.
 
 ## Code
@@ -25,7 +25,8 @@ F10 graphics quality · F1 hide help.
 | `world/mod.rs` | floors, ceiling, garden, sun and room lamps |
 | `player/` | Milo: movement (accel, walk/run/sprint/crouch, coyote time, jump buffer, variable jump, landing), model, procedural animation |
 | `camera/` | third-person camera: smoothing, sensitivity, collision |
-| `ai/` | the homeowner (patrol, suspicion, chase, search) |
+| `ai/` | the homeowner: `family.rs` routine + states Idle/Walking/Routine/Suspicious/Investigating/Searching/Chasing/Returning, `perception.rs` sight and hearing (rough guesses only), `navigation.rs` doorways and steering |
+| `stealth/` | `noise.rs` noise events muffled by walls, `detection.rs` visibility + on-screen indicator, `hiding.rs` Q in hiding spots |
 | `missions/` | missions, loot, traps, HUD |
 | `settings.rs` | quality Low/Medium/High/Ultra (Ultra: SSAO + TAA + bloom), `settings.cfg` |
 | `ui/` | font, pause menu, prompt and toast messages |
@@ -33,7 +34,7 @@ F10 graphics quality · F1 hide help.
 | `interaction/` | focus on the nearest thing in reach, E to pick up (inventory) or carry in the mouth (slows Milo) |
 | `inventory/` | 8 stacked slots, Tab panel, eat / drop |
 | `survival.rs` | satiety: runs down, food fills it; hungry = no sprint, starving = slower |
-| `demo.rs` | `LI_SHOT=out.png LI_SCENE=garden|kitchen|kitchen_wide|milo|items|carry|living|run LI_QUALITY=ultra` screenshots |
+| `demo.rs` | `LI_SHOT=out.png LI_SCENE=garden|kitchen|kitchen_wide|milo|items|carry|hide|living|run LI_QUALITY=ultra` screenshots |
 
 ## Models
 Object names that can be replaced by GLB files: `kitchen_counter`, `wall_cabinets`, `fridge`, `kitchen_table`,

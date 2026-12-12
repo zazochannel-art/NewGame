@@ -7,7 +7,7 @@
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 
-use crate::ai::{Mood, Owner};
+use crate::ai::Owner;
 use crate::camera::CameraRig;
 use crate::player::{Milo, PlayerSystems};
 
@@ -29,7 +29,7 @@ impl Plugin for DemoPlugin {
                 scene,
                 frame: 0,
             })
-            .add_systems(Update, run_shot.before(PlayerSystems));
+            .add_systems(Update, run_shot.before(PlayerSystems).before(crate::stealth::hiding::hide_keys));
         }
     }
 }
@@ -50,9 +50,7 @@ fn run_shot(
                 mouse.translation = Vec3::new(-3.8, 0.78, -2.9);
                 let (o, tf) = &mut *owner;
                 tf.translation = Vec3::new(-6.5, 0.0, -1.0);
-                o.mood = Mood::Chase;
-                o.alert = 1.0;
-                o.last_seen = Vec2::new(-3.8, -2.9);
+                o.alarm(Vec2::new(-3.8, -2.9));
                 *cam = CameraRig::new(0.9, 0.35, 2.2);
             }
             "kitchen_wide" => {
@@ -62,6 +60,15 @@ fn run_shot(
             "milo" => {
                 mouse.translation = Vec3::new(-2.6, 0.0, -1.5);
                 *cam = CameraRig::new(2.5, 0.25, 0.32);
+            }
+            "hide" => {
+                // Under the kitchen table; Q hides; the owner nearby heard something.
+                // Hidden under the kitchen table; the owner, nearby, heard something.
+                mouse.translation = Vec3::new(-4.0, 0.0, -3.0);
+                let (o, tf) = &mut *owner;
+                tf.translation = Vec3::new(-6.6, 0.0, -1.2);
+                o.yaw = 2.5; // facing away
+                *cam = CameraRig::new(1.2, 0.3, 1.2);
             }
             "items" => {
                 // Next to a crumb under the kitchen table: E picks it up, Tab opens the inventory.
@@ -93,6 +100,12 @@ fn run_shot(
         }
     };
     match shot.scene.as_str() {
+        "hide" => {
+            tap(&mut keys, KeyCode::KeyQ, 3, shot.frame);
+            if shot.frame == 6 {
+                owner.0.alert_to(Vec2::new(-3.6, -2.6));
+            }
+        }
         "items" => {
             tap(&mut keys, KeyCode::KeyE, 10, shot.frame);
             tap(&mut keys, KeyCode::Tab, 14, shot.frame);
@@ -116,7 +129,7 @@ fn run_shot(
     let at = match shot.scene.as_str() {
         "run" => 240,
         "kitchen" => 25,
-        "items" | "carry" => 70,
+        "items" | "carry" | "hide" => 70,
         _ => 90,
     };
     if shot.frame == at {

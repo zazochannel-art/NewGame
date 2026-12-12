@@ -58,8 +58,9 @@ pub fn read_intent(keys: &ButtonInput<KeyCode>, cam_yaw: f32) -> Intent {
 
 pub fn control(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, rig: Res<CameraRig>, level: Res<Level>, milo: Single<(&mut Milo, &mut Transform)>) {
     let dt = time.delta_secs().min(0.05);
-    let intent = read_intent(&keys, rig.yaw);
     let (mut m, mut tf) = milo.into_inner();
+    // Hidden Milo stays put (moving or jumping is handled by `stealth::hiding`, which unhides first).
+    let intent = if m.hidden.is_some() { Intent { crouch: true, ..default() } } else { read_intent(&keys, rig.yaw) };
     let mut pos = tf.translation;
     step(&mut m, &mut pos, intent, &level, dt);
     tf.translation = pos;

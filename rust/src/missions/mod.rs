@@ -9,7 +9,7 @@
 use bevy::prelude::*;
 
 use crate::world::house::{GARDEN_START, NEST, Room, room_at};
-use crate::ai::{Mood, Owner};
+use crate::ai::{Owner, OwnerSystems};
 use crate::camera::CameraRig;
 use crate::interaction::{Carryable, Carrying, InteractionSystems, PickedUp};
 use crate::items::{ItemAssets, ItemKind, spawn_pickup};
@@ -121,9 +121,9 @@ struct BannerText;
 #[derive(Component)]
 struct HelpText;
 
-const HELP: &str = "W A S D: fugi   Shift: sprint (face zgomot!)   Ctrl: pas încet   C: ghemuit   Spațiu: sari\n\
+const HELP: &str = "W A S D: fugi   Shift: sprint (face zgomot!)   Ctrl: pas încet   C: ghemuit   Q: ascunde-te   Spațiu: sari\n\
 E: ia / lasă   Tab: inventar   Click: prinde cursorul   Esc: pauză și setări   Rotița: zoom   F1: ascunde   F10: grafică\n\
-Ascunde-te sub mese și scaune. Lumina de deasupra stăpânului: galben = bănuiește, roșu = te fugărește";
+Ascunde-te (Q) sub mese, sub pat, în cutie sau în dulap, dar nu sub ochii lui. Sus vezi ce face stăpânul și cât de atent e.";
 
 pub struct GamePlugin;
 
@@ -137,6 +137,7 @@ impl Plugin for GamePlugin {
                 (count_crumbs, traps, progress, on_caught, hud)
                     .chain()
                     .after(InteractionSystems)
+                    .after(OwnerSystems)
                     .run_if(|p: Res<Paused>| !p.0),
             );
     }
@@ -395,8 +396,8 @@ fn on_caught(
     m.vel = Vec3::ZERO;
     rig.snap();
     m.invulnerable = 2.5;
-    owner.mood = Mood::Patrol;
-    owner.alert = 0.0;
+    owner.awareness = 0.0;
+    owner.enter_returning();
     game.lives = game.lives.saturating_sub(1);
     if game.lives == 0 {
         game.lives = LIVES;
@@ -412,7 +413,6 @@ fn hud(
     keys: Res<ButtonInput<KeyCode>>,
     mut game: ResMut<Game>,
     mouse: Single<(&Milo, &Transform)>,
-    owner: Single<&Owner>,
     mut texts: ParamSet<(
         Single<&mut Text, With<StatusText>>,
         Single<(&mut Text, &mut Node), With<BannerText>>,
@@ -443,13 +443,7 @@ fn hud(
         game.lives, game.score, game.time
     );
     s += &format!("Ești în: {}", room_at(mtf.translation.xz()).name());
-    s += match owner.mood {
-        Mood::Chase => "\nSTĂPÂNUL TE FUGĂREȘTE! Fugi și ascunde-te!",
-        Mood::Search => "\nStăpânul te caută...",
-        Mood::Suspicious => "\nStăpânul a auzit ceva...",
-        Mood::Patrol if owner.sees_mouse => "\nTe vede! Ascunde-te!",
-        Mood::Patrol => "",
-    };
+
     if m.noisy {
         s += "\n(faci zgomot)";
     }

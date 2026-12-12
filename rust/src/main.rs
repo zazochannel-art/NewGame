@@ -19,6 +19,7 @@ mod items;
 mod missions;
 mod player;
 mod settings;
+mod stealth;
 mod survival;
 mod ui;
 mod world;
@@ -50,6 +51,7 @@ fn main() {
             interaction::InteractionPlugin,
             inventory::InventoryPlugin,
             survival::SurvivalPlugin,
+            stealth::StealthPlugin,
             player::PlayerPlugin,
             camera::CameraPlugin,
             ai::OwnerPlugin,

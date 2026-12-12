@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use crate::inventory::Inventory;
 use crate::items::ItemKind;
 use crate::player::{Milo, PlayerSystems};
+use crate::stealth::noise::NoiseEvent;
 use crate::ui::{Paused, Prompt, Toast};
 use crate::world::house::Level;
 
@@ -118,6 +119,7 @@ fn interact(
     mut inventory: ResMut<Inventory>,
     mut toast: ResMut<Toast>,
     mut picked: MessageWriter<PickedUp>,
+    mut noise: MessageWriter<NoiseEvent>,
     milo: Single<&Transform, With<Milo>>,
     pickups: Query<&Pickup>,
     mut carried_tf: Query<&mut Transform, (With<Carryable>, Without<Milo>)>,
@@ -132,6 +134,8 @@ fn interact(
             let p = me + milo.rotation * Vec3::new(0.0, 0.0, -0.12);
             let y = level.ground_under(p.xz(), 0.02, me.y + 0.02, 0.001);
             tf.translation = Vec3::new(p.x, y, p.z);
+            // A dropped thing falling off a table makes a bang.
+            noise.write(NoiseEvent { pos: tf.translation, radius: 1.0 + (me.y - y).max(0.0) * 4.0, impulse: true });
             tf.rotation = Quat::from_rotation_y(milo.rotation.to_euler(EulerRot::YXZ).0);
         }
         return;

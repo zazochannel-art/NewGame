@@ -261,8 +261,8 @@ impl Level {
         // The open cabinet: carve a hollow by replacing the solid run around it.
         let (h0, h1) = (x0 + w * 2.0 + 0.02, x0 + w * 3.0 - 0.02);
         self.carve_cabinet(h0, h1, wall, depth);
-        // Open door swung out (a thin panel at an angle is approximated as standing perpendicular).
-        self.solid(Aabb::new(Vec3::new(h1 - 0.016, 0.13, wall + depth), Vec3::new(h1, 0.82, wall + depth + w - 0.02)), Mat::CabinetPaint);
+        // The door stands ajar (a short panel sticking out, so people can still walk past).
+        self.solid(Aabb::new(Vec3::new(h1 - 0.016, 0.13, wall + depth), Vec3::new(h1, 0.82, wall + depth + 0.22)), Mat::CabinetPaint);
 
         // Sink and hob on the worktop.
         self.decor(Aabb::block(-6.2, zc, 0.7, 0.42, 0.88, 0.905), Shape::Box, Mat::Steel);
@@ -319,10 +319,10 @@ impl Level {
         self.decor(Aabb::block(-4.65, -3.2, 0.3, 0.14, 0.78, 0.88), Shape::Ball, Mat::Bread);
         self.decor(Aabb::block(-3.6, -3.25, 0.08, 0.08, 0.795, 0.875), Shape::Ball, Mat::Apple);
 
-        // Pedal bin by the counter: tall, the mouse can hide behind it.
+        // Pedal bin in the corner by the fridge: the mouse can hide in the gap between them.
         self.object("bin");
-        self.solid(Aabb::block(-1.2, -4.6, 0.32, 0.32, 0.0, 0.55), Mat::Steel);
-        self.hides.push(HideSpot { area: Aabb::block(-1.2, -4.3, 0.3, 0.25, 0.0, 0.3), kind: HideKind::Behind });
+        self.solid(Aabb::block(-0.3, -5.6, 0.32, 0.32, 0.0, 0.55), Mat::Steel);
+        self.hides.push(HideSpot { area: Aabb::new(Vec3::new(-0.65, 0.0, -5.85), Vec3::new(-0.46, 0.3, -5.4)), kind: HideKind::Behind });
         // A cardboard box (inside: a hiding place, entered through a torn side).
         self.object("cardboard_box");
         self.open_box(-7.4, -1.0, 0.5, 0.4, 0.35);
@@ -425,6 +425,22 @@ impl Level {
     #[cfg(test)]
     pub fn wall_between(&self, a: Vec3, b: Vec3) -> bool {
         self.blocked_between(a, b, &self.walls)
+    }
+
+    /// How many walls a straight line between two points crosses (sound is muffled by each).
+    pub fn walls_crossed(&self, a: Vec3, b: Vec3) -> usize {
+        let steps = (a.distance(b) / 0.05).ceil().max(1.0) as usize;
+        let mut crossed = 0;
+        let mut inside: Option<usize> = None;
+        for i in 1..steps {
+            let p = a.lerp(b, i as f32 / steps as f32);
+            let now = self.walls.iter().position(|w| w.contains(p));
+            if now.is_some() && now != inside {
+                crossed += 1;
+            }
+            inside = now;
+        }
+        crossed
     }
 
     /// Whether anything solid (walls or furniture) is between two points.
