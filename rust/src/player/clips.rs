@@ -83,7 +83,13 @@ fn build_graph(mut commands: Commands, src: Option<Res<MiloGltf>>, have: Option<
     let mut clips = Vec::new();
     let mut slots = [None; 4];
     for (k, clip) in Clip::ALL.iter().enumerate() {
-        let found = gltf.named_animations.iter().find(|(name, _)| name.to_lowercase().contains(clip.key()));
+        // Prefer a clip named exactly so ("Armature|Run"), then any name containing it ("Run_Fast").
+        let exact = |name: &str| name.rsplit('|').next().unwrap_or(name).eq_ignore_ascii_case(clip.key());
+        let found = gltf
+            .named_animations
+            .iter()
+            .find(|(name, _)| exact(name))
+            .or_else(|| gltf.named_animations.iter().find(|(name, _)| name.to_lowercase().contains(clip.key())));
         if let Some((name, handle)) = found {
             info!("milo.glb clip {name} -> {clip:?}");
             slots[k] = Some(clips.len());

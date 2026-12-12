@@ -2,4 +2,4 @@ Models in this folder:
 - Poly Haven (https://polyhaven.com), CC0: chair, kitchen_table, dining_table, sofa, armchair, coffee_table, tv_stand, bed, nightstand, dresser, bookshelf.
 - Kenney (https://kenney.nl) Furniture Kit and Food Kit, CC0: fridge, bin, tv, item_cheese, item_cookie.
 All public domain (CC0). Fitted to the game by tools/bake_models.py.
-- Quaternius (https://quaternius.com) "Rat" from the Easy Enemies pack, CC0: milo (with its Idle/Walk/Run/Jump clips), smoothed, subdivided and given baked fur textures by tools/blender_milo_ultra.py.
+- Quaternius (https://quaternius.com) "Character" from the Ultimate Platformer pack, CC0: milo (with its Idle/Walk/Run/Jump clips), made into a mouse (ears, nose, whiskers, tail, colours) by tools/blender_milo_biped.py.

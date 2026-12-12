@@ -46,11 +46,12 @@ the bottom centre of the object, metres, Y up. Collision stays the built-in boxe
 
 The furniture in `assets/models/` is from Poly Haven (realistic, CC0, 2k PBR textures packed into the GLBs);
 the fridge, bin, TV and the cheese/cookie are from Kenney's Furniture Kit and Food Kit (CC0).
-Milo is Quaternius' animated Rat (CC0, mirror: github.com/trebeljahr/quaternius-showcase,
-public/glb/easy_enemies_pack/Rat.glb); its Idle/Walk/Run/Jump clips follow the movement (`player/clips.rs`).
-`tools/blender_milo_ultra.py` (Blender 5.3; `pip install bpy` works headless) welds, smooths and subdivides it,
-unwraps it and bakes 2k fur colour and normal maps:
-`python3 tools/blender_milo_ultra.py Rat.glb <sources>/blender/milo_ultra.glb 2048`, then run the baker.
+Milo walks on two legs: he is Quaternius' platformer character (CC0, mirror: github.com/trebeljahr/quaternius-showcase,
+public/glb/platformer_game_pack/Character.glb) turned into a mouse by `tools/blender_milo_biped.py` (Blender 5.3;
+`pip install bpy` works headless): round ears instead of long ones, pink nose, whiskers, a long tail bound to the
+hips, fur colours. Its Idle/Walk/Run/Jump clips follow the movement (`player/clips.rs`) and he climbs upright.
+`python3 tools/blender_milo_biped.py Character.glb <sources>/blender/milo_biped.glb`, then run the baker.
+The earlier four-legged Milo (Quaternius' Rat, `tools/blender_milo_ultra.py`) is in the git history (bcdbc92).
 Delete `milo.glb` to get the built-in procedural mouse back.
 `tools/bake_models.py` fits them to the game's boxes (scale + bottom-centre origin); to redo it:
 `cargo test dump_model_boxes -- --ignored --nocapture | grep ^BOX | python3 tools/bake_models.py <sources> assets/models`

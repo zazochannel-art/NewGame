@@ -13,6 +13,12 @@ use crate::world::objects::model_file;
 /// The animated root of the visible model (child of `Milo`).
 #[derive(Component)]
 pub struct MiloRig;
+
+/// Set when Milo is a ready-made model, which stands on two legs (`assets/models/milo.glb`, made by
+/// tools/blender_milo_biped.py): he then climbs upright instead of tipping onto the surface.
+#[derive(Resource)]
+pub struct Upright;
+
 #[derive(Component)]
 pub struct MiloHead;
 #[derive(Component)]
@@ -56,24 +62,6 @@ pub fn build(commands: &mut Commands, milo: Entity, meshes: &mut Assets<Mesh>, m
     let rig = commands.spawn((MiloRig, Transform::default(), Visibility::Inherited)).id();
     commands.entity(milo).add_child(rig);
 
-    // A ready-made model replaces the body parts (but keeps the rig so it still bobs and squashes).
-    commands.queue(move |world: &mut World| {
-        let Some(root) = world.get_resource::<AssetRoot>().map(|r| r.0.clone()) else { return };
-        if let Some(file) = model_file(&root, "milo") {
-            let handle = world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(file.clone()));
-            // Hide the built-in parts.
-            let kids: Vec<Entity> = world.get::<Children>(rig).map(|c| c.iter().collect()).unwrap_or_default();
-            for k in kids {
-                if let Ok(mut e) = world.get_entity_mut(k) {
-                    e.insert(Visibility::Hidden);
-                }
-            }
-            world.spawn((WorldAssetRoot(handle), Transform::default(), ChildOf(rig)));
-            // Its animation clips, if any (see `clips`).
-            let gltf = world.resource::<AssetServer>().load(file);
-            world.insert_resource(super::clips::MiloGltf(gltf));
-        }
-    });
 
     commands.entity(rig).with_children(|r| {
         // Body: fur on top, cream belly showing underneath and at the chest.
@@ -136,4 +124,25 @@ pub fn build(commands: &mut Commands, milo: Entity, meshes: &mut Assets<Mesh>, m
         ));
         parent = seg;
     }
+
+    // A ready-made model replaces the body parts but keeps the rig, so it still bobs and squashes. Queued
+    // last, so every built-in part already exists when it is hidden.
+    commands.queue(move |world: &mut World| {
+        let Some(root) = world.get_resource::<AssetRoot>().map(|r| r.0.clone()) else { return };
+        if let Some(file) = model_file(&root, "milo") {
+            let handle = world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(file.clone()));
+            // Hide the built-in parts.
+            let kids: Vec<Entity> = world.get::<Children>(rig).map(|c| c.iter().collect()).unwrap_or_default();
+            for k in kids {
+                if let Ok(mut e) = world.get_entity_mut(k) {
+                    e.insert(Visibility::Hidden);
+                }
+            }
+            world.spawn((WorldAssetRoot(handle), Transform::default(), ChildOf(rig)));
+            // Its animation clips, if any (see `clips`).
+            let gltf = world.resource::<AssetServer>().load(file);
+            world.insert_resource(super::clips::MiloGltf(gltf));
+            world.insert_resource(Upright);
+        }
+    });
 }

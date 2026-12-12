@@ -12,7 +12,7 @@ centre to the origin, which is what the game expects. Only the JSON chunk change
 """
 import json, math, struct, sys
 
-# object -> (file, fit[, turn degrees[, pivot z]]): fit "z" scales evenly by the length; fit "xyz" stretches to the whole box, "xz" keeps the model's proportions in
+# object -> (file, fit[, turn degrees[, pivot z]]): fit "z" scales evenly by the length, "y" by the height; fit "xyz" stretches to the whole box, "xz" keeps the model's proportions in
 # height (for objects whose collider is only the low, solid part, like the armchair seat).
 MAP = {
     # Realistic (Poly Haven, CC0, 2k PBR textures).
@@ -33,13 +33,14 @@ MAP = {
     "tv": ("kenney/furniture/televisionModern.glb", "xyz"),
     "item_cheese": ("kenney/food/cheese.glb", "xyz"),
     "item_cookie": ("kenney/food/cookie-chocolate.glb", "xyz"),
-    # Milo: Quaternius' animated Rat (CC0) after tools/blender_milo_ultra.py (smoothed, subdivided, baked fur
-    # textures), clips Idle/Walk/Run/Jump; turned to face -Z, scaled by its length, origin under the body.
-    "milo": ("blender/milo_ultra.glb", "z", 180, -0.45),
+    # Milo: Quaternius' platformer character (CC0) made into a mouse on two legs by
+    # tools/blender_milo_biped.py (round ears, nose, whiskers, tail), clips Idle/Walk/Run/Jump; turned to
+    # face -Z and scaled by its height. (The four-legged Rat version: tools/blender_milo_ultra.py, fit "z", 180, -0.45.)
+    "milo": ("blender/milo_biped.glb", "y", 180, 0.0),
 }
 
 # Things that are not level objects (mission pickups), with the size they should have in the game.
-EXTRA = ["BOX milo 0.06 0.08 0.23 0", "BOX item_cheese 0.11 0.04 0.11 0", "BOX item_cookie 0.09 0.03 0.09 0"]
+EXTRA = ["BOX milo 0.09 0.13 0.09 0", "BOX item_cheese 0.11 0.04 0.11 0", "BOX item_cookie 0.09 0.03 0.09 0"]
 
 
 def read_glb(path):
@@ -161,6 +162,8 @@ def main():
             k[1] = (k[0] + k[2]) * 0.5
         if fit == "z":
             k = [k[2]] * 3
+        if fit == "y":
+            k = [k[1]] * 3
         c = [(lo[0] + hi[0]) * 0.5, lo[1], (lo[2] + hi[2]) * 0.5 if pivot_z is None else pivot_z]
         scene = j["scenes"][j.get("scene", 0)]
         j["nodes"].append({"name": f"fit_{name}", "scale": k, "translation": [-c[i] * k[i] for i in range(3)], "children": scene["nodes"]})

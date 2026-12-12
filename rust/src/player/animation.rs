@@ -30,6 +30,7 @@ pub fn animate(
         Query<&mut Transform, (With<MiloEye>, Without<Milo>)>,
         Query<&mut Transform, (With<MiloNose>, Without<Milo>)>,
     )>,
+    upright: Option<Res<super::model::Upright>>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let t = time.elapsed_secs();
@@ -56,8 +57,10 @@ pub fn animate(
         let bob = if moving { gait.phase.sin().abs() * 0.006 * (0.4 + run) } else { (t * 2.2).sin() * 0.0012 };
         let stretch = if m.grounded { 0.0 } else { (m.vel_y * 0.03).clamp(-0.08, 0.15) };
         let squash = m.landing * 0.35 + if m.crouching { 0.32 } else { 0.0 };
-        rig.translation = Vec3::new(0.0, bob + gait.climb * 0.05, -gait.climb * 0.05);
-        rig.rotation = Quat::from_rotation_x(-gait.lean + gait.climb * 1.3);
+        // On four legs Milo tips forward onto the surface he climbs; on two legs he stays upright, facing it.
+        let (lift, pitch) = if upright.is_some() { (0.0, 0.0) } else { (0.05, 1.3) };
+        rig.translation = Vec3::new(0.0, bob + gait.climb * lift, -gait.climb * 0.05);
+        rig.rotation = Quat::from_rotation_x(-gait.lean + gait.climb * pitch);
         rig.scale = Vec3::new(1.0 + squash * 0.45 - stretch * 0.3, 1.0 - squash + stretch, 1.0 + squash * 0.25 + stretch * 0.4);
     }
     // Paws: diagonal pairs move together; tucked in the air.
