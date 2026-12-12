@@ -7,11 +7,14 @@
 //! the hole). Caught by the owner or snapped by a trap: lose a life, drop the loot, start again in the
 //! garden. Three lives; losing them all restarts the current mission.
 
+mod menu;
 pub mod new_home;
+pub mod progress;
 
 use bevy::prelude::*;
 
 pub use new_home::NewHome;
+use progress::{PAR, Progress, star_text, stars};
 use new_home::{Observed, Step};
 
 use crate::ai::OwnerState;
@@ -73,6 +76,9 @@ pub struct Game {
     pub swats: u32,
     /// Food items picked up since the missions last looked (for "A New Home").
     pub food_picked: u32,
+    /// Time and owner chases in the current mission (for its stars).
+    pub mission_time: f32,
+    pub mission_chases: u32,
     banner: Option<(String, f32)>,
 }
 
@@ -88,6 +94,8 @@ impl Default for Game {
             won: false,
             swats: 0,
             food_picked: 0,
+            mission_time: 0.0,
+            mission_chases: 0,
             banner: None,
         }
     }
@@ -115,6 +123,8 @@ pub struct Loot {
     pub kind: Kind,
     pub home: Vec3,
     pub delivered: bool,
+    pub name: &'static str,
+    pub weight: f32,
 }
 
 #[derive(Component)]
@@ -141,6 +151,7 @@ impl Plugin for GamePlugin {
             .add_message::<Caught>()
             .init_resource::<NewHome>()
             .add_systems(Startup, (spawn_loot, spawn_nest, spawn_hud))
+            .add_plugins(menu::plugin)
             .add_systems(Update, glow_nest)
             .add_systems(
                 Update,
@@ -172,7 +183,7 @@ fn spawn_loot(
     // Big quest things, carried in the mouth. Their origin is at the bottom so they sit on surfaces.
     let mut big = |kind: Kind, name: &'static str, weight: f32, home: Vec3, mesh: Mesh, m: Handle<StandardMaterial>, h: f32| {
         commands
-            .spawn((Loot { kind, home, delivered: false }, Carryable { name, weight }, Transform::from_translation(home), Visibility::Visible))
+            .spawn((Loot { kind, home, delivered: false, name, weight }, Carryable { name, weight }, Transform::from_translation(home), Visibility::Visible))
             .with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m), Transform::from_xyz(0.0, h * 0.5, 0.0)));
     };
     let cheese = mat(Color::srgb(1.0, 0.82, 0.2), 0.2);
@@ -181,18 +192,7 @@ fn spawn_loot(
     big(Kind::Cookie, "biscuitul", 0.2, Vec3::new(-1.85, 1.45, 5.7), Cylinder::new(0.045, 0.015).into(), cookie, 0.015);
     let key = mat(Color::srgb(0.95, 0.8, 0.3), 0.4);
     big(Kind::Key, "cheia", 0.15, Vec3::new(4.8, 0.42, -3.1), Cuboid::new(0.025, 0.008, 0.09).into(), key, 0.008);
-    // The living-room crumbs of mission 3 (they go into the inventory, and are food).
-    for p in [
-        Vec3::new(2.0, 0.0, -1.0),
-        Vec3::new(5.8, 0.45, -5.1), // on the sofa
-        Vec3::new(6.5, 0.0, 1.5),
-        Vec3::new(1.6, 0.45, -5.2), // on the armchair
-        Vec3::new(3.2, 0.0, 2.6),
-        Vec3::new(7.0, 0.55, 0.5), // on the TV stand
-    ] {
-        let e = spawn_pickup(&mut commands, &items, ItemKind::Crumb, 1, p);
-        game.crumbs.push(e);
-    }
+    respawn_crumbs(&mut commands, &items, &mut game);
 
     // Milo traps: a wooden board with a steel bar. Jump over them!
     let board = meshes.add(Cuboid::new(0.12, 0.015, 0.22));
@@ -222,6 +222,28 @@ fn spawn_loot(
             )],
         ));
     }
+}
+
+/// The living-room crumbs of the crumbs mission (they go into the inventory, and are food).
+const CRUMBS: [Vec3; 6] = [
+    Vec3::new(2.0, 0.0, -1.0),
+    Vec3::new(5.8, 0.45, -5.1), // on the sofa
+    Vec3::new(6.5, 0.0, 1.5),
+    Vec3::new(1.6, 0.45, -5.2), // on the armchair
+    Vec3::new(3.2, 0.0, 2.6),
+    Vec3::new(7.0, 0.55, 0.5), // on the TV stand
+];
+
+/// Put all the mission crumbs back (removing any left over).
+pub(crate) fn respawn_crumbs(commands: &mut Commands, items: &ItemAssets, game: &mut Game) {
+    for e in game.crumbs.drain(..) {
+        commands.entity(e).try_despawn();
+    }
+    for p in CRUMBS {
+        let e = spawn_pickup(commands, items, ItemKind::Crumb, 1, p);
+        game.crumbs.push(e);
+    }
+    game.crumbs_found = 0;
 }
 
 fn spawn_hud(mut commands: Commands, ui: Res<UiFont>) {
@@ -344,6 +366,7 @@ fn progress(
     mut home: ResMut<NewHome>,
     owner: Single<&Owner>,
     mut was_chasing: Local<bool>,
+    mut saved: ResMut<Progress>,
 ) {
     let chasing = owner.state == OwnerState::Chasing;
     let chase_started = chasing && !*was_chasing;
@@ -353,6 +376,8 @@ fn progress(
         return;
     }
     game.time += time.delta_secs();
+    game.mission_time += time.delta_secs();
+    game.mission_chases += chase_started as u32;
     let me = mouse.translation;
     let want = quest_item(game.quest);
     let carrying_want = carrying.0.and_then(|e| loot.get(e).ok()).is_some_and(|(_, l, _)| Some(l.kind) == want);
@@ -393,24 +418,28 @@ fn progress(
         }
     };
     if done {
-        game.score += 500 + 100 * game.lives;
-        if game.quest == 0 {
-            game.score += 250 * home.stars();
-        }
+        let q = game.quest;
+        let got = if q == 0 { home.stars() } else { stars(game.mission_chases, game.mission_time, PAR[q]) };
+        game.score += 500 + 100 * game.lives + 250 * got;
+        let record = saved.record(q, got);
+        progress::save(&saved);
+        let stars_line = format!("Stele: {}{}", star_text(got), if record { "   (record nou!)" } else { "" });
+        game.mission_time = 0.0;
+        game.mission_chases = 0;
         game.quest += 1;
         if game.quest >= QUESTS.len() {
             game.won = true;
             let (t, s) = (game.time, game.score);
             game.show(
-                format!("AI REUȘIT!\nCasa e a ta.\nTimp {:.0} s   Scor {}", t, s),
+                format!("AI REUȘIT!\nCasa e a ta.\nTimp {:.0} s   Scor {}\n{stars_line}\n\nEnter – meniul principal", t, s),
                 1e9,
             );
         } else {
             let next = QUESTS[game.quest];
             if game.quest == 1 {
-                game.show(format!("{}\n\nUrmătoarea: {}", home.summary(), next.title), 7.0);
+                game.show(format!("{}{}\n\nUrmătoarea: {}", home.summary(), if record { "   (record nou!)" } else { "" }, next.title), 7.0);
             } else {
-                game.show(format!("Misiune reușită!\nUrmătoarea: {}", next.title), 3.0);
+                game.show(format!("Misiune reușită!\n{stars_line}\nUrmătoarea: {}", next.title), 4.0);
             }
         }
     }

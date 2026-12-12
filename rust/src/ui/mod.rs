@@ -8,6 +8,10 @@ use crate::settings::Settings;
 #[derive(Resource, Default)]
 pub struct Paused(pub bool);
 
+/// The main menu is open (see `missions/menu.rs`); the game is paused under it.
+#[derive(Resource, Default)]
+pub struct MainMenu(pub bool);
+
 #[derive(Resource, Clone)]
 pub struct UiFont(pub Handle<Font>);
 
@@ -55,6 +59,7 @@ impl Plugin for UiPlugin {
             .add(Font::from_bytes(include_bytes!("../../assets/fonts/FiraSans-Medium.ttf").to_vec()));
         app.insert_resource(UiFont(font))
             .init_resource::<Paused>()
+            .init_resource::<MainMenu>()
             .init_resource::<Prompt>()
             .init_resource::<Toast>()
             .add_systems(Startup, (spawn_menu, spawn_prompt))
@@ -93,7 +98,7 @@ fn spawn_menu(mut commands: Commands, font: Res<UiFont>) {
                 TextLayout::justify(Justify::Center),
             ));
             p.spawn((PauseSettingsText, Text::new(""), font.text(19.0), TextColor(Color::srgb(0.75, 0.9, 1.0)), TextLayout::justify(Justify::Center)));
-            p.spawn((Text::new("Esc – înapoi în joc"), font.text(17.0), TextColor(Color::srgb(0.7, 0.7, 0.72))));
+            p.spawn((Text::new("Esc – înapoi în joc   Enter – meniul principal"), font.text(17.0), TextColor(Color::srgb(0.7, 0.7, 0.72))));
         });
 }
 
@@ -146,16 +151,16 @@ fn show_prompt(
     color.0 = Color::srgba(1.0, 1.0, 1.0, toast.left.min(1.0));
 }
 
-fn toggle(keys: Res<ButtonInput<KeyCode>>, mut paused: ResMut<Paused>, mut time: ResMut<Time<Virtual>>) {
-    if keys.just_pressed(KeyCode::Escape) {
+fn toggle(keys: Res<ButtonInput<KeyCode>>, main: Res<MainMenu>, mut paused: ResMut<Paused>, mut time: ResMut<Time<Virtual>>) {
+    if keys.just_pressed(KeyCode::Escape) && !main.0 {
         paused.0 = !paused.0;
         if paused.0 { time.pause() } else { time.unpause() }
     }
 }
 
 /// While paused: ←/→ sensitivity, ↑/↓ camera distance, I invert Y, -/+ volume, M music (F10 quality works anywhere).
-fn menu_keys(keys: Res<ButtonInput<KeyCode>>, paused: Res<Paused>, mut settings: ResMut<Settings>) {
-    if !paused.0 {
+fn menu_keys(keys: Res<ButtonInput<KeyCode>>, paused: Res<Paused>, main: Res<MainMenu>, mut settings: ResMut<Settings>) {
+    if !paused.0 || main.0 {
         return;
     }
     let mut s = settings.clone();
@@ -191,12 +196,13 @@ fn menu_keys(keys: Res<ButtonInput<KeyCode>>, paused: Res<Paused>, mut settings:
 
 fn show_menu(
     paused: Res<Paused>,
+    main: Res<MainMenu>,
     settings: Res<Settings>,
     mut menu: Single<&mut Visibility, With<PauseMenu>>,
     mut text: Single<&mut Text, With<PauseSettingsText>>,
     mut rig: ResMut<crate::camera::CameraRig>,
 ) {
-    **menu = if paused.0 { Visibility::Visible } else { Visibility::Hidden };
+    **menu = if paused.0 && !main.0 { Visibility::Visible } else { Visibility::Hidden };
     if settings.is_changed() {
         rig.distance = settings.camera_distance;
     }
