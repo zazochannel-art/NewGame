@@ -1,0 +1,44 @@
+# MOUSE: Life in the House (Rust + Bevy 0.20.1)
+
+Milo, a small mouse, explores a big family house, sneaks past the homeowner and completes missions.
+Rust port of the old LOST ISLAND game (the Unreal project in the repo root is untouched). The executable is
+still `lost_island` so the existing desktop shortcut keeps working.
+
+## Run
+```
+cargo run --release
+```
+Needs Rust >= 1.97.1 (see `rust-toolchain.toml`). `cargo test` runs the logic tests (movement, collision,
+camera, sight, settings, meshes).
+
+## Controls
+WASD move · Mouse look (click to grab) · Space jump (hold for higher) · Left Shift sprint (noisy) ·
+Left Ctrl walk · C crouch (quiet) · Q hide in a hiding spot · run into a tablecloth/towel/cable to climb it (W/S, Space jumps off, C lets go) · E pick up / carry / drop · Tab inventory (1-8 select, F eat, X drop) · Wheel camera zoom · Esc pause + settings (also volume -/+ and music M) ·
+F10 graphics quality · F1 hide help.
+
+## Code
+| Module | What |
+|---|---|
+| `world/house.rs` | rooms, detailed kitchen, furniture colliders, hiding spots, climbables (tablecloth, tea towel, TV cable, bed sheet, charger cable), sub-stepped collision |
+| `world/materials.rs` | PBR materials with procedural tiling textures (tiles, boards, wood, plaster, stone, fabric) |
+| `world/objects.rs` | meshes for the parts; `assets/models/<name>.glb` replaces an object if present |
+| `world/mod.rs` | floors, ceiling, garden, sun and room lamps |
+| `player/` | Milo: movement (accel, walk/run/sprint/crouch, coyote time, jump buffer, variable jump, landing, climbing hanging things with a grip that runs out), model, procedural animation |
+| `camera/` | third-person camera: smoothing, sensitivity, collision |
+| `ai/` | the homeowner: `body.rs` jointed body from rounded primitives (glasses, moustache, sweater, jeans, slippers, broom) with procedural walk/run/search/work/swat animation (`assets/models/owner.glb` replaces it), `family.rs` routine + states Idle/Walking/Routine/Suspicious/Investigating/Searching/Chasing/Returning, `perception.rs` sight and hearing (rough guesses only), `navigation.rs` doorways and steering |
+| `stealth/` | `noise.rs` noise events muffled by walls, `detection.rs` visibility + on-screen indicator, `hiding.rs` Q in hiding spots |
+| `missions/` | `menu.rs` main menu (choose an unlocked mission, best stars; Enter from pause or after winning), `progress.rs` saved progress in `progress.cfg` (unlocked missions, best stars; stars = finished + never chased + within par time); `new_home.rs` first mission "A New Home" (enter, explore 3 kitchen spots, find 3 food, take the cheese, bring it to the nest; stars for no chase and under 5 min), then crumbs, cookie, key; loot, traps, the nest (safe spot), HUD |
+| `audio/` | `synth.rs` generates every sound at start-up (WAV in memory, no files): Milo's steps, landing, climbing rustle, the owner's steps/voice/broom (quieter with distance and walls), trap, pickup, eating, caught, mission done, fridge hum + clock, calm and chase music that crossfade. `LI_SOUND_DIR=out cargo test dump_sounds -- --ignored` writes them as .wav |
+| `settings.rs` | quality Low/Medium/High/Ultra (Ultra: SSAO + TAA + bloom), `settings.cfg` |
+| `ui/` | font, pause menu, prompt and toast messages |
+| `items.rs` | item kinds (food, wood, fabric, household), their models and where they lie |
+| `interaction/` | focus on the nearest thing in reach, E to pick up (inventory) or carry in the mouth (slows Milo) |
+| `inventory/` | 8 stacked slots, Tab panel, eat / drop |
+| `survival.rs` | satiety: runs down, food fills it; hungry = no sprint, starving = slower |
+| `demo.rs` | `LI_SHOT=out.png LI_SCENE=garden|kitchen|kitchen_wide|milo|items|carry|hide|home|home_done|owner|living|run LI_QUALITY=ultra` screenshots |
+
+## Models
+Object names that can be replaced by GLB files: `kitchen_counter`, `wall_cabinets`, `fridge`, `kitchen_table`,
+`chair`, `rug`, `table_food`, `bin`, `cardboard_box`, `sofa`, `armchair`, `coffee_table`, `tv_stand`,
+`dining_table`, `bed`, `nightstand`, `toy_box`, `dresser`, `bookshelf`, and `milo` for the mouse. Origin at
+the bottom centre of the object, metres, Y up. Collision stays the built-in boxes.

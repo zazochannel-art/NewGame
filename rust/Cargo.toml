@@ -1,0 +1,22 @@
+[package]
+name = "lost_island"
+version = "0.1.0"
+edition = "2024"
+description = "Mouse in the house: sneak in, steal the loot, don't get caught by the owner (Rust + Bevy)"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+bevy = { version = "0.20.1", features = ["wav"] }
+
+# Fast enough to play in debug builds: optimise the engine, keep our code quick to compile.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+
