@@ -9,7 +9,7 @@ Windows PC / Steam · Unreal Engine 5 · C++ with Blueprint configuration · sin
 
 **New direction (2026-11-25): building and farming with vehicles.** A new game starts in a farm valley with a drivable pickup, tractor and dump truck (E to get in, Q tips the dump bed). Plough, sow and harvest the four fields with the tractor (T switches the implement, Q lowers it), tow the grain trailer to the silo and sell the harvest. See [Docs/Systems/Farming.md](Docs/Systems/Farming.md). Buy more vehicles at the dealer on the west side of the yard, and keep them fuelled at the diesel pump by the yard road. Spend the coins on gravel, lumber and bricks at the yard depots, haul them with the dump truck and tip them on the plots to build a barn and a farmhouse: [Docs/Systems/Construction.md](Docs/Systems/Construction.md). Showers roll over the valley now and then: crops grow faster in the rain, but the roads get slippery ([Docs/Systems/Weather.md](Docs/Systems/Weather.md)). P (Esc outside the editor) opens the menu with graphics, controls and FPS settings ([Docs/Systems/Settings.md](Docs/Systems/Settings.md)). The original island is still there with `?World=Island`. See [Docs/Systems/Vehicles.md](Docs/Systems/Vehicles.md).
 
-**Rust port (2026-12-12):** the farm valley is being ported to Rust with the Bevy engine in [rust/](rust/README.md) (valley, farmer, tractor with plough/seeder/harvester, fields, silo and grain market so far). The Unreal project stays as it is.
+**Rust (2026-12-12):** [rust/](rust/README.md) is now a separate Bevy game, "Șoricelul": a mouse sneaks into a house on missions while the owner tries to catch it (it began as a port of the farm valley, kept in git history). The Unreal project stays as it is.
 
 ## Getting started (Windows)
 

@@ -1,170 +1,148 @@
-//! The farmer on foot, the third-person camera, and the E key (enter/leave the tractor, unload and sell grain
-//! at the silo, fill up at the fuel pump). Ported from `ALICharacter`, `ALIPlayerController` and the
-//! interactables of the UE version.
+//! The mouse: run, sprint (noisy), jump onto furniture, carry one piece of loot. Third-person camera that
+//! stays out of walls.
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 
-use crate::farm::Economy;
-use crate::scenery::{Colliders, PUMP_POS, SILO_POS};
-use crate::tractor::{FUEL_CAPACITY, Tractor};
-use crate::valley::{RADIUS, Terrain};
+use crate::house::{GARDEN_START, Level, move_body};
 
-pub const FUEL_PRICE_PER_LITRE: f32 = 1.2;
-const WALK_SPEED: f32 = 4.5;
-const RUN_SPEED: f32 = 8.0;
-const GRAVITY: f32 = 20.0;
+pub const RADIUS: f32 = 0.08;
+pub const HEIGHT: f32 = 0.14;
+const STEP: f32 = 0.06;
+const WALK: f32 = 2.2;
+const SPRINT: f32 = 3.6;
+const GRAVITY: f32 = 14.0;
+pub const JUMP_HEIGHT: f32 = 0.6;
 
-#[derive(Component, Default)]
-pub struct Player {
+#[derive(Component)]
+pub struct Mouse {
     pub vel_y: f32,
     pub grounded: bool,
+    /// Sprinting right now: the owner hears it from a few metres away.
+    pub noisy: bool,
+    pub yaw: f32,
+    pub step_anim: f32,
+    /// Seconds left of the blink after being caught (cannot be caught again meanwhile).
+    pub invulnerable: f32,
 }
 
-/// Whether the player is in the tractor (one tractor for now, like the start of the UE farm).
-#[derive(Resource, Default)]
-pub struct Driving(pub bool);
+#[derive(Component)]
+pub struct MouseTail;
 
 #[derive(Resource)]
-pub struct CameraRig {
+pub struct Cam {
     pub yaw: f32,
     pub pitch: f32,
     pub distance: f32,
 }
 
-impl Default for CameraRig {
-    fn default() -> Self {
-        Self {
-            yaw: -0.9,
-            pitch: 0.35,
-            distance: 6.0,
-        }
-    }
-}
-
-impl CameraRig {
-    /// Horizontal forward of the camera (where W walks).
-    pub fn forward(&self) -> Vec3 {
-        Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos())
-    }
-}
-
-/// What E does right now, shown at the bottom of the screen.
-#[derive(Resource, Default)]
-pub struct Prompt(pub Option<String>);
-
-/// A short message in the middle of the screen ("Sold 500 kg ...").
-#[derive(Resource, Default)]
-pub struct Toast {
-    pub text: String,
-    pub seconds_left: f32,
-}
-
-impl Toast {
-    pub fn show(&mut self, text: impl Into<String>) {
-        self.text = text.into();
-        self.seconds_left = 3.5;
-    }
-}
-
 #[derive(Component)]
 pub struct MainCamera;
 
-pub struct PlayerPlugin;
+pub struct MousePlugin;
 
-impl Plugin for PlayerPlugin {
+impl Plugin for MousePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Driving>()
-            .init_resource::<CameraRig>()
-            .init_resource::<Prompt>()
-            .init_resource::<Toast>()
-            .add_systems(Startup, spawn_player)
-            .add_systems(Update, (grab_mouse, look, walk, interact).chain())
-            .add_systems(
-                PostUpdate,
-                follow_camera.before(TransformSystems::Propagate),
-            );
+        app.insert_resource(Cam {
+            yaw: 0.0,
+            pitch: 0.5,
+            distance: 2.0,
+        })
+        .add_systems(Startup, spawn_mouse)
+        .add_systems(
+            Update,
+            (grab_cursor, look, run).chain().in_set(MouseSystems),
+        )
+        .add_systems(
+            PostUpdate,
+            follow_camera.before(TransformSystems::Propagate),
+        );
     }
 }
 
-fn spawn_player(
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MouseSystems;
+
+fn spawn_mouse(
     mut commands: Commands,
-    terrain: Res<Terrain>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let start = Vec2::new(-2.0, 4.0);
     let mut mat = |r: f32, g: f32, b: f32| {
         materials.add(StandardMaterial {
             base_color: Color::srgb(r, g, b),
-            perceptual_roughness: 0.85,
+            perceptual_roughness: 0.9,
             ..default()
         })
     };
-    let shirt = mat(0.20, 0.36, 0.62);
-    let skin = mat(0.86, 0.66, 0.50);
-    let hat = mat(0.80, 0.68, 0.38);
-    let trousers = mat(0.28, 0.24, 0.20);
-    commands.spawn((
-        Player::default(),
-        Transform::from_xyz(start.x, terrain.height_at(start), start.y),
-        Visibility::Visible,
-        children![
-            (
-                Mesh3d(meshes.add(Capsule3d::new(0.3, 0.6))),
-                MeshMaterial3d(shirt),
-                Transform::from_xyz(0.0, 1.15, 0.0)
-            ),
-            (
-                Mesh3d(meshes.add(Cuboid::new(0.5, 0.75, 0.3))),
-                MeshMaterial3d(trousers),
-                Transform::from_xyz(0.0, 0.4, 0.0)
-            ),
-            (
-                Mesh3d(meshes.add(Sphere::new(0.2))),
-                MeshMaterial3d(skin.clone()),
-                Transform::from_xyz(0.0, 1.78, 0.0)
-            ),
-            // Nose, so you can see which way the farmer faces.
-            (
-                Mesh3d(meshes.add(Sphere::new(0.05))),
-                MeshMaterial3d(skin),
-                Transform::from_xyz(0.0, 1.78, -0.2)
-            ),
-            (
-                Mesh3d(meshes.add(Cylinder::new(0.36, 0.05))),
-                MeshMaterial3d(hat.clone()),
-                Transform::from_xyz(0.0, 1.92, 0.0)
-            ),
-            (
-                Mesh3d(meshes.add(Cylinder::new(0.18, 0.18))),
-                MeshMaterial3d(hat),
-                Transform::from_xyz(0.0, 2.02, 0.0)
-            ),
-        ],
-    ));
+    let fur = mat(0.55, 0.52, 0.50);
+    let pink = mat(0.95, 0.62, 0.66);
+    let black = mat(0.03, 0.03, 0.03);
+    let sphere = meshes.add(Sphere::new(1.0).mesh().uv(16, 10));
+    commands
+        .spawn((
+            Mouse {
+                vel_y: 0.0,
+                grounded: true,
+                noisy: false,
+                yaw: 0.0,
+                step_anim: 0.0,
+                invulnerable: 0.0,
+            },
+            Transform::from_xyz(GARDEN_START.x, 0.0, GARDEN_START.y),
+            Visibility::Visible,
+        ))
+        .with_children(|m| {
+            // Body (an egg), head, ears, eyes, nose, tail. Faces -Z.
+            m.spawn((
+                Mesh3d(sphere.clone()),
+                MeshMaterial3d(fur.clone()),
+                Transform::from_xyz(0.0, 0.065, 0.02).with_scale(Vec3::new(0.065, 0.06, 0.1)),
+            ));
+            m.spawn((
+                Mesh3d(sphere.clone()),
+                MeshMaterial3d(fur.clone()),
+                Transform::from_xyz(0.0, 0.08, -0.09).with_scale(Vec3::new(0.045, 0.042, 0.055)),
+            ));
+            for side in [-1.0, 1.0] {
+                m.spawn((
+                    Mesh3d(sphere.clone()),
+                    MeshMaterial3d(pink.clone()),
+                    Transform::from_xyz(side * 0.035, 0.125, -0.085)
+                        .with_scale(Vec3::new(0.028, 0.03, 0.008)),
+                ));
+                m.spawn((
+                    Mesh3d(sphere.clone()),
+                    MeshMaterial3d(black.clone()),
+                    Transform::from_xyz(side * 0.022, 0.095, -0.13).with_scale(Vec3::splat(0.008)),
+                ));
+            }
+            m.spawn((
+                Mesh3d(sphere.clone()),
+                MeshMaterial3d(pink.clone()),
+                Transform::from_xyz(0.0, 0.075, -0.147).with_scale(Vec3::splat(0.011)),
+            ));
+            m.spawn((
+                MouseTail,
+                Mesh3d(meshes.add(Cylinder::new(0.006, 0.16))),
+                MeshMaterial3d(pink),
+                Transform::from_xyz(0.0, 0.05, 0.18).with_rotation(Quat::from_rotation_x(1.25)),
+            ));
+        });
     commands.spawn((
         MainCamera,
         Camera3d::default(),
         Projection::from(PerspectiveProjection {
             fov: 70f32.to_radians(),
-            far: 1500.0,
+            near: 0.02,
             ..default()
         }),
-        DistanceFog {
-            color: Color::srgba(0.62, 0.74, 0.88, 1.0),
-            falloff: FogFalloff::Linear {
-                start: 140.0,
-                end: 520.0,
-            },
-            ..default()
-        },
-        Transform::from_xyz(0.0, 20.0, 20.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(3.0, 2.0, 10.0).looking_at(Vec3::new(3.0, 0.0, 6.0), Vec3::Y),
     ));
 }
 
-fn grab_mouse(
+fn grab_cursor(
     mut cursor: Single<&mut CursorOptions>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -183,216 +161,107 @@ fn look(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     cursor: Single<&CursorOptions>,
-    driving: Res<Driving>,
-    mut rig: ResMut<CameraRig>,
+    mut cam: ResMut<Cam>,
 ) {
     if cursor.grab_mode != CursorGrabMode::None {
-        rig.yaw -= motion.delta.x * 0.003;
-        rig.pitch = (rig.pitch + motion.delta.y * 0.003).clamp(-0.25, 1.3);
+        cam.yaw -= motion.delta.x * 0.003;
+        cam.pitch = (cam.pitch + motion.delta.y * 0.003).clamp(-0.1, 1.45);
     }
-    let (min, max) = if driving.0 { (6.0, 25.0) } else { (2.5, 14.0) };
-    rig.distance = (rig.distance - scroll.delta.y * 0.8).clamp(min, max);
+    cam.distance = (cam.distance - scroll.delta.y * 0.25).clamp(0.6, 7.0);
 }
 
-fn walk(
+fn run(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
-    driving: Res<Driving>,
-    rig: Res<CameraRig>,
-    terrain: Res<Terrain>,
-    colliders: Res<Colliders>,
-    mut player: Single<(&mut Player, &mut Transform)>,
+    cam: Res<Cam>,
+    level: Res<Level>,
+    mouse: Single<(&mut Mouse, &mut Transform), Without<MouseTail>>,
+    mut tail: Single<&mut Transform, With<MouseTail>>,
 ) {
-    if driving.0 {
-        return;
-    }
-    let dt = time.delta_secs();
-    let (p, tf) = &mut *player;
-    let forward = rig.forward();
+    let dt = time.delta_secs().min(0.05);
+    let (mut m, mut tf) = mouse.into_inner();
+    m.invulnerable = (m.invulnerable - dt).max(0.0);
+    let forward = Vec3::new(-cam.yaw.sin(), 0.0, -cam.yaw.cos());
     let right = forward.cross(Vec3::Y);
     let mut wish = Vec3::ZERO;
-    if keys.pressed(KeyCode::KeyW) {
-        wish += forward;
+    for (key, dir) in [
+        (KeyCode::KeyW, forward),
+        (KeyCode::KeyS, -forward),
+        (KeyCode::KeyD, right),
+        (KeyCode::KeyA, -right),
+    ] {
+        if keys.pressed(key) {
+            wish += dir;
+        }
     }
-    if keys.pressed(KeyCode::KeyS) {
-        wish -= forward;
-    }
-    if keys.pressed(KeyCode::KeyD) {
-        wish += right;
-    }
-    if keys.pressed(KeyCode::KeyA) {
-        wish -= right;
-    }
-    let speed = if keys.pressed(KeyCode::ShiftLeft) {
-        RUN_SPEED
-    } else {
-        WALK_SPEED
-    };
+    let sprint = keys.pressed(KeyCode::ShiftLeft);
+    m.noisy = sprint && wish != Vec3::ZERO && m.grounded;
+    let mut pos = tf.translation;
     if wish != Vec3::ZERO {
         let dir = wish.normalize();
-        // Slower uphill on steep slopes.
-        let next = Vec2::new(
-            tf.translation.x + dir.x * 0.5,
-            tf.translation.z + dir.z * 0.5,
-        );
-        let climb = (terrain.height_at(next) - terrain.height_at(tf.translation.xz())) / 0.5;
-        let slow = (1.0 - climb.max(0.0) * 0.8).clamp(0.15, 1.0);
-        tf.translation += dir * speed * slow * dt;
-        let target = Quat::from_rotation_y(f32::atan2(-dir.x, -dir.z));
-        tf.rotation = tf.rotation.slerp(target, (dt * 12.0).min(1.0));
+        let speed = if sprint { SPRINT } else { WALK };
+        move_body(&level, &mut pos, dir * speed * dt, RADIUS, HEIGHT, STEP);
+        let target = f32::atan2(-dir.x, -dir.z);
+        let mut diff = (target - m.yaw) % std::f32::consts::TAU;
+        if diff > std::f32::consts::PI {
+            diff -= std::f32::consts::TAU;
+        } else if diff < -std::f32::consts::PI {
+            diff += std::f32::consts::TAU;
+        }
+        m.yaw += diff * (dt * 14.0).min(1.0);
+        m.step_anim += dt * speed * 12.0;
     }
-    let mut xz = tf.translation.xz();
-    colliders.resolve(&mut xz, 0.35);
-    xz = xz.clamp_length_max(RADIUS * 0.97);
-    tf.translation.x = xz.x;
-    tf.translation.z = xz.y;
-
-    let ground = terrain.height_at(xz);
-    if p.grounded && keys.just_pressed(KeyCode::Space) {
-        p.vel_y = 7.0;
-        p.grounded = false;
+    if m.grounded && keys.just_pressed(KeyCode::Space) {
+        m.vel_y = (2.0 * GRAVITY * JUMP_HEIGHT).sqrt();
+        m.grounded = false;
     }
-    p.vel_y -= GRAVITY * dt;
-    tf.translation.y += p.vel_y * dt;
-    if tf.translation.y <= ground {
-        tf.translation.y = ground;
-        p.vel_y = 0.0;
-        p.grounded = true;
-    } else if tf.translation.y - ground > 0.3 {
-        p.grounded = false;
-    } else if p.vel_y <= 0.0 {
-        // Walking down a slope: stick to it instead of hopping.
-        tf.translation.y = ground;
-        p.vel_y = 0.0;
-        p.grounded = true;
-    }
-}
-
-enum Action {
-    Exit,
-    Enter,
-    Unload,
-    Sell,
-    Refuel,
-}
-
-fn interact(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut driving: ResMut<Driving>,
-    mut economy: ResMut<Economy>,
-    mut prompt: ResMut<Prompt>,
-    mut toast: ResMut<Toast>,
-    mut rig: ResMut<CameraRig>,
-    terrain: Res<Terrain>,
-    colliders: Res<Colliders>,
-    mut player: Single<(&mut Transform, &mut Visibility), (With<Player>, Without<Tractor>)>,
-    mut tractor: Single<(&mut Tractor, &Transform), Without<Player>>,
-) {
-    let (ptf, pvis) = &mut *player;
-    let (tractor, ttf) = &mut *tractor;
-    let me = ptf.translation.xz();
-    let tractor_xz = ttf.translation.xz();
-
-    let action = if driving.0 {
-        Some(Action::Exit)
-    } else if me.distance(SILO_POS) < 7.0
-        && tractor.bin_kg > 0
-        && tractor_xz.distance(SILO_POS) < 16.0
-    {
-        Some(Action::Unload)
-    } else if me.distance(SILO_POS) < 7.0 && economy.silo_kg > 0 {
-        Some(Action::Sell)
-    } else if me.distance(PUMP_POS) < 3.0
-        && tractor_xz.distance(PUMP_POS) < 9.0
-        && tractor.fuel < FUEL_CAPACITY - 0.5
-    {
-        Some(Action::Refuel)
-    } else if me.distance(tractor_xz) < 3.8 {
-        Some(Action::Enter)
+    m.vel_y -= GRAVITY * dt;
+    let old_y = pos.y;
+    pos.y += m.vel_y * dt;
+    // Land on whatever is below (a box top no higher than where the feet were), or bump a ceiling.
+    let ground = level.ground_under(pos.xz(), RADIUS * 0.8, old_y, 0.001);
+    if pos.y <= ground {
+        pos.y = ground;
+        m.vel_y = 0.0;
+        m.grounded = true;
     } else {
-        None
-    };
-
-    let missing_fuel = FUEL_CAPACITY - tractor.fuel;
-    prompt.0 = action.as_ref().map(|a| match a {
-        Action::Exit => "[E] Coboară din tractor".to_string(),
-        Action::Enter => "[E] Urcă în tractor".to_string(),
-        Action::Unload => format!("[E] Descarcă {} kg de grâu în siloz", tractor.bin_kg),
-        Action::Sell => format!(
-            "[E] Vinde {} kg de grâu pentru {} monede (100 kg = {}, {})",
-            economy.silo_kg,
-            economy.grain_value(economy.silo_kg),
-            economy.grain_value(100),
-            economy.trend()
-        ),
-        Action::Refuel => format!(
-            "[E] Alimentează tractorul: {:.0} L pentru {:.0} monede",
-            missing_fuel,
-            missing_fuel * FUEL_PRICE_PER_LITRE
-        ),
-    });
-
-    if !keys.just_pressed(KeyCode::KeyE) {
-        return;
+        m.grounded = false;
+        let head = pos + Vec3::Y * HEIGHT;
+        if m.vel_y > 0.0 && level.inside_any(head) {
+            pos.y = old_y;
+            m.vel_y = 0.0;
+        }
     }
-    match action {
-        Some(Action::Exit) => {
-            driving.0 = false;
-            let left = ttf.rotation * Vec3::NEG_X;
-            let mut spot = (ttf.translation + left * 2.3).xz();
-            colliders.resolve(&mut spot, 0.4);
-            ptf.translation = Vec3::new(spot.x, terrain.height_at(spot), spot.y);
-            **pvis = Visibility::Visible;
-            rig.distance = 6.0;
-        }
-        Some(Action::Enter) => {
-            driving.0 = true;
-            **pvis = Visibility::Hidden;
-            rig.distance = 11.0;
-        }
-        Some(Action::Unload) => {
-            economy.delivered_kg += tractor.bin_kg;
-            economy.silo_kg += tractor.bin_kg;
-            toast.show(format!(
-                "Ai descărcat {} kg. În siloz: {} kg",
-                tractor.bin_kg, economy.silo_kg
-            ));
-            tractor.bin_kg = 0;
-        }
-        Some(Action::Sell) => {
-            let kg = economy.silo_kg;
-            let earned = economy.sell_silo();
-            toast.show(format!("Ai vândut {kg} kg pentru {earned} monede"));
-        }
-        Some(Action::Refuel) => {
-            economy.coins -= (missing_fuel * FUEL_PRICE_PER_LITRE).round() as i64;
-            tractor.fuel = FUEL_CAPACITY;
-            toast.show("Rezervor plin");
-        }
-        None => {}
-    }
+    pos = pos.clamp(Vec3::new(-30.0, -1.0, -30.0), Vec3::new(30.0, 10.0, 30.0));
+    tf.translation = pos;
+    tf.rotation = Quat::from_rotation_y(m.yaw) * Quat::from_rotation_x((m.step_anim).sin() * 0.06);
+    tail.rotation = Quat::from_rotation_x(1.25)
+        * Quat::from_rotation_z((time.elapsed_secs() * 6.0).sin() * 0.35);
 }
 
 fn follow_camera(
-    rig: Res<CameraRig>,
-    driving: Res<Driving>,
-    terrain: Res<Terrain>,
-    player: Single<&Transform, (With<Player>, Without<MainCamera>, Without<Tractor>)>,
-    tractor: Single<&Transform, (With<Tractor>, Without<MainCamera>)>,
+    cam: Res<Cam>,
+    level: Res<Level>,
+    mouse: Single<&Transform, (With<Mouse>, Without<MainCamera>)>,
     mut camera: Single<&mut Transform, With<MainCamera>>,
 ) {
-    let target = if driving.0 {
-        tractor.translation + Vec3::Y * 2.2
-    } else {
-        player.translation + Vec3::Y * 1.6
-    };
-    let offset = Vec3::new(
-        rig.pitch.cos() * rig.yaw.sin(),
-        rig.pitch.sin(),
-        rig.pitch.cos() * rig.yaw.cos(),
-    ) * rig.distance;
-    let mut eye = target + offset;
-    // Never under the ground.
-    eye.y = eye.y.max(terrain.height_at(eye.xz()) + 0.5);
-    **camera = Transform::from_translation(eye).looking_at(target, Vec3::Y);
+    let target = mouse.translation + Vec3::Y * 0.12;
+    let dir = Vec3::new(
+        cam.pitch.cos() * cam.yaw.sin(),
+        cam.pitch.sin(),
+        cam.pitch.cos() * cam.yaw.cos(),
+    );
+    // Pull the camera in front of any wall or furniture between it and the mouse.
+    let mut dist = cam.distance;
+    let steps = (cam.distance / 0.04) as usize;
+    for i in 1..=steps {
+        let d = i as f32 * 0.04;
+        if level.inside_any(target + dir * d) {
+            dist = (d - 0.08).max(0.15);
+            break;
+        }
+    }
+    let eye = target + dir * dist;
+    **camera = Transform::from_translation(Vec3::new(eye.x, eye.y.max(0.03), eye.z))
+        .looking_at(target, Vec3::Y);
 }
