@@ -8,9 +8,11 @@
 
 use bevy::prelude::*;
 
-use crate::house::{GARDEN_START, NEST, Room, room_at};
-use crate::owner::{Mood, Owner};
-use crate::player::{Mouse, MouseSystems};
+use crate::world::house::{GARDEN_START, NEST, Room, room_at};
+use crate::ai::{Mood, Owner};
+use crate::camera::CameraRig;
+use crate::player::{Milo, PlayerSystems};
+use crate::ui::{Paused, UiFont};
 
 pub const LIVES: u32 = 3;
 const PICKUP_RANGE: f32 = 0.3;
@@ -116,8 +118,8 @@ struct BannerText;
 #[derive(Component)]
 struct HelpText;
 
-const HELP: &str = "W A S D: fugi   Shift: sprint (face zgomot!)   Spațiu: sari\n\
-E: ia / lasă   Click: prinde mouse-ul   Esc: eliberează   Rotița: zoom   F1: ascunde\n\
+const HELP: &str = "W A S D: fugi   Shift: sprint (face zgomot!)   Ctrl: pas încet   C: ghemuit   Spațiu: sari\n\
+E: ia / lasă   Click: prinde cursorul   Esc: pauză și setări   Rotița: zoom   F1: ascunde   F10: grafică\n\
 Ascunde-te sub mese și scaune. Lumina de deasupra stăpânului: galben = bănuiește, roșu = te fugărește";
 
 pub struct GamePlugin;
@@ -131,7 +133,8 @@ impl Plugin for GamePlugin {
                 Update,
                 (pick_and_drop, traps, progress, on_caught, carry, hud)
                     .chain()
-                    .after(MouseSystems),
+                    .after(PlayerSystems)
+                    .run_if(|p: Res<Paused>| !p.0),
             );
     }
 }
@@ -193,7 +196,7 @@ fn spawn_loot(
     spawn(Kind::Cookie, Vec3::new(-1.85, 1.47, 5.7), &cookie);
     spawn(Kind::Key, Vec3::new(4.8, 0.43, -3.1), &key);
 
-    // Mouse traps: a wooden board with a steel bar. Jump over them!
+    // Milo traps: a wooden board with a steel bar. Jump over them!
     let board = meshes.add(Cuboid::new(0.12, 0.015, 0.22));
     let bar = meshes.add(Cuboid::new(0.11, 0.012, 0.012));
     let wood = materials.add(Color::srgb(0.8, 0.65, 0.4));
@@ -223,15 +226,8 @@ fn spawn_loot(
     }
 }
 
-fn spawn_hud(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
-    let fira = fonts.add(Font::from_bytes(
-        include_bytes!("../assets/fonts/FiraSans-Medium.ttf").to_vec(),
-    ));
-    let font = |size: f32| TextFont {
-        font: fira.clone().into(),
-        font_size: FontSize::Px(size),
-        ..default()
-    };
+fn spawn_hud(mut commands: Commands, ui: Res<UiFont>) {
+    let font = |size: f32| ui.text(size);
     let panel = BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5));
     commands.spawn((
         StatusText,
@@ -297,8 +293,8 @@ fn quest_item(quest: usize) -> Option<Kind> {
 fn pick_and_drop(
     keys: Res<ButtonInput<KeyCode>>,
     mut game: ResMut<Game>,
-    mouse: Single<&Transform, With<Mouse>>,
-    mut loot: Query<(Entity, &mut Loot, &mut Transform), Without<Mouse>>,
+    mouse: Single<&Transform, With<Milo>>,
+    mut loot: Query<(Entity, &mut Loot, &mut Transform), Without<Milo>>,
 ) {
     let me = mouse.translation;
     // Crumbs are eaten on touch, during their mission.
@@ -338,7 +334,7 @@ fn pick_and_drop(
 fn carry(
     game: Res<Game>,
     time: Res<Time>,
-    mouse: Single<&Transform, (With<Mouse>, Without<Loot>)>,
+    mouse: Single<&Transform, (With<Milo>, Without<Loot>)>,
     mut loot: Query<&mut Transform, With<Loot>>,
 ) {
     if let Some(e) = game.carrying
@@ -353,9 +349,9 @@ fn carry(
 fn traps(
     time: Res<Time>,
     mut caught: MessageWriter<Caught>,
-    mouse: Single<(&Mouse, &Transform)>,
+    mouse: Single<(&Milo, &Transform)>,
     mut traps: Query<(&mut Trap, &Transform, &Children)>,
-    mut bars: Query<&mut Transform, (Without<Trap>, Without<Mouse>)>,
+    mut bars: Query<&mut Transform, (Without<Trap>, Without<Milo>)>,
     mut game: ResMut<Game>,
 ) {
     let (m, mtf) = *mouse;
@@ -384,8 +380,8 @@ fn traps(
 fn progress(
     time: Res<Time>,
     mut game: ResMut<Game>,
-    mouse: Single<&Transform, With<Mouse>>,
-    mut loot: Query<(Entity, &mut Loot, &mut Transform), Without<Mouse>>,
+    mouse: Single<&Transform, With<Milo>>,
+    mut loot: Query<(Entity, &mut Loot, &mut Transform), Without<Milo>>,
 ) {
     if game.won {
         return;
@@ -436,9 +432,10 @@ fn progress(
 fn on_caught(
     mut events: MessageReader<Caught>,
     mut game: ResMut<Game>,
-    mouse: Single<(&mut Mouse, &mut Transform), Without<Loot>>,
-    mut loot: Query<(&Loot, &mut Transform), Without<Mouse>>,
+    mouse: Single<(&mut Milo, &mut Transform), Without<Loot>>,
+    mut loot: Query<(&Loot, &mut Transform), Without<Milo>>,
     mut owner: Single<&mut Owner>,
+    mut rig: ResMut<CameraRig>,
 ) {
     if events.read().count() == 0 {
         return;
@@ -452,6 +449,8 @@ fn on_caught(
     }
     tf.translation = Vec3::new(GARDEN_START.x, 0.0, GARDEN_START.y);
     m.vel_y = 0.0;
+    m.vel = Vec3::ZERO;
+    rig.snap();
     m.invulnerable = 2.5;
     owner.mood = Mood::Patrol;
     owner.alert = 0.0;
@@ -469,7 +468,7 @@ fn hud(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mut game: ResMut<Game>,
-    mouse: Single<(&Mouse, &Transform)>,
+    mouse: Single<(&Milo, &Transform)>,
     owner: Single<&Owner>,
     loot: Query<&Loot>,
     mut texts: ParamSet<(

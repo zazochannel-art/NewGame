@@ -4,9 +4,9 @@
 
 use bevy::prelude::*;
 
-use crate::game::{Caught, Game};
-use crate::house::{Level, Room, doorway, move_body, room_at};
-use crate::player::{HEIGHT, Mouse, MouseSystems};
+use crate::missions::{Caught, Game};
+use crate::world::house::{Level, Room, doorway, move_body, room_at};
+use crate::player::{HEIGHT, Milo, PlayerSystems};
 
 const RADIUS: f32 = 0.3;
 const TALL: f32 = 1.8;
@@ -67,7 +67,7 @@ pub struct OwnerPlugin;
 impl Plugin for OwnerPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_owner)
-            .add_systems(Update, (senses, act, animate).chain().after(MouseSystems));
+            .add_systems(Update, (senses, act, animate).chain().after(PlayerSystems).run_if(|p: Res<crate::ui::Paused>| !p.0));
     }
 }
 
@@ -208,14 +208,15 @@ pub fn can_see(level: &Level, owner_pos: Vec3, owner_yaw: f32, mouse_pos: Vec3) 
     if angle > SIGHT_HALF_ANGLE && flat.length() > 1.2 {
         return false;
     }
-    !level.covered(mouse_pos) && !level.wall_between(eye, target)
+    // Hiding spots hide completely; walls and furniture in between block the view.
+    level.hide_at(mouse_pos).is_none() && !level.solid_between(eye, target)
 }
 
 fn senses(
     time: Res<Time>,
     level: Res<Level>,
     game: Res<Game>,
-    mouse: Single<(&Mouse, &Transform), Without<Owner>>,
+    mouse: Single<(&Milo, &Transform), Without<Owner>>,
     owner: Single<(&mut Owner, &Transform)>,
 ) {
     let dt = time.delta_secs();
@@ -287,7 +288,7 @@ fn act(
     level: Res<Level>,
     mut game: ResMut<Game>,
     mut caught: MessageWriter<Caught>,
-    mouse: Single<(&Mouse, &Transform), Without<Owner>>,
+    mouse: Single<(&Milo, &Transform), Without<Owner>>,
     owner: Single<(&mut Owner, &mut Transform)>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -324,7 +325,7 @@ fn act(
             } else {
                 o.last_seen
             });
-            speed = super::owner::CHASE_SPEED * game.difficulty();
+            speed = CHASE_SPEED * game.difficulty();
         }
         Mood::Search => {
             if here.distance(o.last_seen) > 0.4 {
@@ -431,6 +432,9 @@ mod tests {
         assert!(!can_see(&level, owner, 0.0, Vec3::new(4.0, 0.0, 5.0)));
         // Under the coffee table: hidden.
         assert!(!can_see(&level, owner, 0.0, Vec3::new(4.6, 0.0, -3.2)));
+        // Behind the sofa back (owner in the living room looking north at the sofa: a mouse
+        // between the backrest and the wall is covered).
+        assert!(!can_see(&level, Vec3::new(5.0, 0.0, -2.0), 0.0, Vec3::new(5.0, 0.0, -5.75)));
         // In the kitchen behind the wall: not seen.
         assert!(!can_see(
             &level,

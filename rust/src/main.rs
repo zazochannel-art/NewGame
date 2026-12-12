@@ -1,64 +1,51 @@
-//! Șoricelul: a little mouse sneaks into a house on missions while the owner tries to catch it.
-//! (The executable keeps the old `lost_island` name so the desktop shortcut keeps working.)
+//! MOUSE: Life in the House. Milo, a small mouse, explores a big family house, sneaks past the people who
+//! live there and completes missions. (The executable keeps the old `lost_island` name so the desktop
+//! shortcut keeps working.)
+//!
+//! Modules: `world` (house, collision, materials, objects, lights), `player` (Milo: movement, model,
+//! animation), `camera`, `ai` (the homeowner), `missions`, `settings` (graphics quality, controls), `ui`
+//! (font, pause menu), `demo` (scripted screenshots for testing).
 
 // Bevy systems take many parameters and long query types by design.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod ai;
+mod camera;
 mod demo;
-mod game;
-mod house;
-mod owner;
+mod missions;
 mod player;
+mod settings;
+mod ui;
+mod world;
 
-use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 
 fn main() {
+    let root = world::AssetRoot::find();
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Șoricelul – misiuni în casa stăpânului".into(),
-                resolution: (1600, 900).into(),
-                ..default()
-            }),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "MOUSE: Life in the House – Milo".into(),
+                        resolution: (1600, 900).into(),
+                        ..default()
+                    }),
+                    ..default()
+                })
+                .set(AssetPlugin { file_path: root.0.to_string_lossy().into_owned(), ..default() }),
+        )
+        .insert_resource(root)
         .insert_resource(ClearColor(Color::srgb(0.55, 0.75, 0.95)))
-        .insert_resource(house::Level::build())
         .add_plugins((
-            player::MousePlugin,
-            owner::OwnerPlugin,
-            game::GamePlugin,
+            settings::SettingsPlugin,
+            ui::UiPlugin,
+            world::WorldPlugin,
+            player::PlayerPlugin,
+            camera::CameraPlugin,
+            ai::OwnerPlugin,
+            missions::GamePlugin,
             demo::DemoPlugin,
         ))
-        .add_systems(Startup, setup_world)
         .run();
-}
-
-fn setup_world(
-    mut commands: Commands,
-    level: Res<house::Level>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    level.spawn(&mut commands, &mut meshes, &mut materials);
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 9_000.0,
-            shadow_maps_enabled: true,
-            ..default()
-        },
-        Transform::from_xyz(6.0, 14.0, 9.0).looking_at(Vec3::ZERO, Vec3::Y),
-        CascadeShadowConfigBuilder {
-            first_cascade_far_bound: 4.0,
-            maximum_distance: 40.0,
-            ..default()
-        }
-        .build(),
-    ));
-    commands.insert_resource(GlobalAmbientLight {
-        color: Color::srgb(1.0, 0.95, 0.88),
-        brightness: 700.0,
-        ..default()
-    });
 }

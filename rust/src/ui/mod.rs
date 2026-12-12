@@ -1,0 +1,126 @@
+//! Shared UI: the font (Fira Sans, has Romanian letters) and the pause menu (Esc) with controls and settings.
+
+use bevy::prelude::*;
+
+use crate::settings::Settings;
+
+/// The game is paused (menu open): player, owner and missions stop.
+#[derive(Resource, Default)]
+pub struct Paused(pub bool);
+
+#[derive(Resource, Clone)]
+pub struct UiFont(pub Handle<Font>);
+
+impl UiFont {
+    pub fn text(&self, size: f32) -> TextFont {
+        TextFont { font: self.0.clone().into(), font_size: FontSize::Px(size), ..default() }
+    }
+}
+
+#[derive(Component)]
+struct PauseMenu;
+#[derive(Component)]
+struct PauseSettingsText;
+
+pub struct UiPlugin;
+
+impl Plugin for UiPlugin {
+    fn build(&self, app: &mut App) {
+        let font = app
+            .world_mut()
+            .resource_mut::<Assets<Font>>()
+            .add(Font::from_bytes(include_bytes!("../../assets/fonts/FiraSans-Medium.ttf").to_vec()));
+        app.insert_resource(UiFont(font))
+            .init_resource::<Paused>()
+            .add_systems(Startup, spawn_menu)
+            .add_systems(Update, (toggle, menu_keys, show_menu).chain());
+    }
+}
+
+fn spawn_menu(mut commands: Commands, font: Res<UiFont>) {
+    commands
+        .spawn((
+            PauseMenu,
+            Node {
+                width: percent(100),
+                height: percent(100),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                row_gap: px(14),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.02, 0.02, 0.04, 0.72)),
+            Visibility::Hidden,
+            GlobalZIndex(10),
+        ))
+        .with_children(|p| {
+            p.spawn((Text::new("PAUZĂ"), font.text(46.0), TextColor(Color::srgb(1.0, 0.92, 0.7))));
+            p.spawn((
+                Text::new(
+                    "WASD – mers   Mouse – privire   Space – săritură (ține apăsat = mai sus)\n\
+                     Shift – sprint (zgomotos)   Ctrl – pas încet   C – ghemuit (silențios)\n\
+                     E – ia / lasă   Rotița – zoom cameră   Click – prinde cursorul",
+                ),
+                font.text(19.0),
+                TextColor(Color::srgb(0.9, 0.9, 0.92)),
+                TextLayout::justify(Justify::Center),
+            ));
+            p.spawn((PauseSettingsText, Text::new(""), font.text(19.0), TextColor(Color::srgb(0.75, 0.9, 1.0)), TextLayout::justify(Justify::Center)));
+            p.spawn((Text::new("Esc – înapoi în joc"), font.text(17.0), TextColor(Color::srgb(0.7, 0.7, 0.72))));
+        });
+}
+
+fn toggle(keys: Res<ButtonInput<KeyCode>>, mut paused: ResMut<Paused>, mut time: ResMut<Time<Virtual>>) {
+    if keys.just_pressed(KeyCode::Escape) {
+        paused.0 = !paused.0;
+        if paused.0 { time.pause() } else { time.unpause() }
+    }
+}
+
+/// While paused: ←/→ sensitivity, ↑/↓ camera distance, I invert Y (F10 quality works anywhere).
+fn menu_keys(keys: Res<ButtonInput<KeyCode>>, paused: Res<Paused>, mut settings: ResMut<Settings>) {
+    if !paused.0 {
+        return;
+    }
+    let mut s = settings.clone();
+    if keys.just_pressed(KeyCode::ArrowRight) {
+        s.sensitivity = (s.sensitivity + 0.1).min(5.0);
+    }
+    if keys.just_pressed(KeyCode::ArrowLeft) {
+        s.sensitivity = (s.sensitivity - 0.1).max(0.1);
+    }
+    if keys.just_pressed(KeyCode::ArrowUp) {
+        s.camera_distance = (s.camera_distance + 0.2).min(6.0);
+    }
+    if keys.just_pressed(KeyCode::ArrowDown) {
+        s.camera_distance = (s.camera_distance - 0.2).max(0.5);
+    }
+    if keys.just_pressed(KeyCode::KeyI) {
+        s.invert_y = !s.invert_y;
+    }
+    if s != *settings {
+        *settings = s;
+        crate::settings::save(&settings);
+    }
+}
+
+fn show_menu(
+    paused: Res<Paused>,
+    settings: Res<Settings>,
+    mut menu: Single<&mut Visibility, With<PauseMenu>>,
+    mut text: Single<&mut Text, With<PauseSettingsText>>,
+    mut rig: ResMut<crate::camera::CameraRig>,
+) {
+    **menu = if paused.0 { Visibility::Visible } else { Visibility::Hidden };
+    if settings.is_changed() {
+        rig.distance = settings.camera_distance;
+    }
+    text.0 = format!(
+        "Grafică: {} (F10)   Sensibilitate: {:.1} (←/→)   Distanță cameră: {:.1} m (↑/↓)   Inversare Y: {} (I)",
+        settings.quality.name(),
+        settings.sensitivity,
+        settings.camera_distance,
+        if settings.invert_y { "da" } else { "nu" }
+    );
+}

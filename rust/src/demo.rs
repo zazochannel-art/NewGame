@@ -1,13 +1,15 @@
 //! Scripted shots for checking the game without playing it: `LI_SHOT=out.png LI_SCENE=garden cargo run`
 //! sets up a scene, waits for the frame to settle, saves a screenshot and quits.
 //! Scenes: `garden` (start, facing the hole), `kitchen` (on the table by the cheese, owner chasing),
-//! `living` (wide view of the living room), `run` (holds W from the garden: walks through the hole).
+//! `kitchen_wide` (the whole kitchen), `milo` (close-up of Milo), `living` (wide view of the living room),
+//! `run` (holds W from the garden: walks through the hole). `LI_QUALITY` picks the graphics preset.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 
-use crate::owner::{Mood, Owner};
-use crate::player::{Cam, Mouse, MouseSystems};
+use crate::ai::{Mood, Owner};
+use crate::camera::CameraRig;
+use crate::player::{Milo, PlayerSystems};
 
 pub struct DemoPlugin;
 
@@ -27,7 +29,7 @@ impl Plugin for DemoPlugin {
                 scene,
                 frame: 0,
             })
-            .add_systems(Update, run_shot.before(MouseSystems));
+            .add_systems(Update, run_shot.before(PlayerSystems));
         }
     }
 }
@@ -35,10 +37,10 @@ impl Plugin for DemoPlugin {
 fn run_shot(
     mut commands: Commands,
     mut shot: ResMut<Shot>,
-    mut cam: ResMut<Cam>,
+    mut cam: ResMut<CameraRig>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
-    mut mouse: Single<&mut Transform, (With<Mouse>, Without<Owner>)>,
-    mut owner: Single<(&mut Owner, &mut Transform), Without<Mouse>>,
+    mut mouse: Single<&mut Transform, (With<Milo>, Without<Owner>)>,
+    mut owner: Single<(&mut Owner, &mut Transform), Without<Milo>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     shot.frame += 1;
@@ -51,33 +53,25 @@ fn run_shot(
                 o.mood = Mood::Chase;
                 o.alert = 1.0;
                 o.last_seen = Vec2::new(-3.8, -2.9);
-                *cam = Cam {
-                    yaw: 0.9,
-                    pitch: 0.35,
-                    distance: 2.2,
-                };
+                *cam = CameraRig::new(0.9, 0.35, 2.2);
+            }
+            "kitchen_wide" => {
+                mouse.translation = Vec3::new(-2.0, 0.0, -2.0);
+                *cam = CameraRig::new(0.85, 0.5, 1.6);
+            }
+            "milo" => {
+                mouse.translation = Vec3::new(-2.6, 0.0, -1.5);
+                *cam = CameraRig::new(2.5, 0.25, 0.32);
             }
             "living" => {
                 mouse.translation = Vec3::new(3.0, 0.0, 4.6);
-                *cam = Cam {
-                    yaw: 0.2,
-                    pitch: 0.75,
-                    distance: 7.0,
-                };
+                *cam = CameraRig::new(0.2, 0.75, 7.0);
             }
             "run" => {
-                *cam = Cam {
-                    yaw: 0.0,
-                    pitch: 0.4,
-                    distance: 1.6,
-                };
+                *cam = CameraRig::new(0.0, 0.4, 1.6);
             }
             _ => {
-                *cam = Cam {
-                    yaw: 0.25,
-                    pitch: 0.3,
-                    distance: 2.0,
-                };
+                *cam = CameraRig::new(0.25, 0.3, 2.0);
             }
         }
     }
