@@ -48,6 +48,9 @@ The furniture in `assets/models/` is from Poly Haven (realistic, CC0, 2k PBR tex
 the fridge, bin, TV and the cheese/cookie are from Kenney's Furniture Kit and Food Kit (CC0).
 Milo is Quaternius' animated Rat (CC0, mirror: github.com/trebeljahr/quaternius-showcase,
 public/glb/easy_enemies_pack/Rat.glb); its Idle/Walk/Run/Jump clips follow the movement (`player/clips.rs`).
+`tools/blender_milo_ultra.py` (Blender 5.3; `pip install bpy` works headless) welds, smooths and subdivides it,
+unwraps it and bakes 2k fur colour and normal maps:
+`python3 tools/blender_milo_ultra.py Rat.glb <sources>/blender/milo_ultra.glb 2048`, then run the baker.
 Delete `milo.glb` to get the built-in procedural mouse back.
 `tools/bake_models.py` fits them to the game's boxes (scale + bottom-centre origin); to redo it:
 `cargo test dump_model_boxes -- --ignored --nocapture | grep ^BOX | python3 tools/bake_models.py <sources> assets/models`

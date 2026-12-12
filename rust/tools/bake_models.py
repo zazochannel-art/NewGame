@@ -33,9 +33,9 @@ MAP = {
     "tv": ("kenney/furniture/televisionModern.glb", "xyz"),
     "item_cheese": ("kenney/food/cheese.glb", "xyz"),
     "item_cookie": ("kenney/food/cookie-chocolate.glb", "xyz"),
-    # Milo: Quaternius' animated Rat (CC0, clips Idle/Walk/Run/Jump/...), turned to face -Z, scaled by
-    # its length; origin under the body (not the middle of body + tail).
-    "milo": ("quaternius/Rat.glb", "z", 180, -0.45),
+    # Milo: Quaternius' animated Rat (CC0) after tools/blender_milo_ultra.py (smoothed, subdivided, baked fur
+    # textures), clips Idle/Walk/Run/Jump; turned to face -Z, scaled by its length, origin under the body.
+    "milo": ("blender/milo_ultra.glb", "z", 180, -0.45),
 }
 
 # Things that are not level objects (mission pickups), with the size they should have in the game.
@@ -107,11 +107,16 @@ def node_matrix(n):
 
 
 def bounds(j):
+    ident = [[float(r == c) for c in range(4)] for r in range(4)]
     lo, hi = [math.inf] * 3, [-math.inf] * 3
 
     def visit(i, parent):
         n = j["nodes"][i]
         m = mat_mul(parent, node_matrix(n))
+        if "mesh" in n and "skin" in n:
+            # A skinned mesh is drawn by its joints, not its node: in bind pose its vertices are where
+            # they are written (in scene space), whatever the node's parents say.
+            m = ident
         if "mesh" in n:
             for prim in j["meshes"][n["mesh"]]["primitives"]:
                 acc = j["accessors"][prim["attributes"]["POSITION"]]
@@ -125,7 +130,6 @@ def bounds(j):
         for c in n.get("children", []):
             visit(c, m)
 
-    ident = [[float(r == c) for c in range(4)] for r in range(4)]
     for i in j["scenes"][j.get("scene", 0)]["nodes"]:
         visit(i, ident)
     return lo, hi
