@@ -1,6 +1,7 @@
 //! The people in the house. For now one homeowner (`family.rs`): routine, perception (`perception.rs`),
 //! getting around (`navigation.rs`) and the eight-state reaction to Milo.
 
+mod body;
 mod family;
 pub mod navigation;
 pub mod perception;

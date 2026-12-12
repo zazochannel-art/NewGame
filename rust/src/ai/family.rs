@@ -237,14 +237,10 @@ impl Owner {
 }
 
 #[derive(Component)]
-struct Leg(f32);
-#[derive(Component)]
-struct Broom;
-#[derive(Component)]
 struct MoodLamp;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Startup, spawn_owner).add_systems(Update, (brain, animate).chain().in_set(super::OwnerSystems));
+    app.add_systems(Startup, spawn_owner).add_systems(Update, (brain, mood_lamp, super::body::animate).chain().in_set(super::OwnerSystems));
 }
 
 /// Sense, think, move, and swat.
@@ -355,20 +351,6 @@ fn spawn_owner(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let mut mat = |r: f32, g: f32, b: f32| {
-        materials.add(StandardMaterial {
-            base_color: Color::srgb(r, g, b),
-            perceptual_roughness: 0.8,
-            ..default()
-        })
-    };
-    let jeans = mat(0.22, 0.30, 0.52);
-    let shirt = mat(0.85, 0.55, 0.20);
-    let skin = mat(0.88, 0.68, 0.54);
-    let hair = mat(0.25, 0.17, 0.10);
-    let slipper = mat(0.75, 0.15, 0.2);
-    let stick = mat(0.6, 0.45, 0.25);
-    let bristle = mat(0.85, 0.75, 0.35);
     let lamp = materials.add(StandardMaterial {
         base_color: Color::srgb(1.0, 0.9, 0.2),
         emissive: LinearRgba::rgb(4.0, 3.0, 0.3),
@@ -376,109 +358,25 @@ fn spawn_owner(
         ..default()
     });
     let start = ROUTINE[ROUTINE.len() - 1].spot;
-    commands
-        .spawn((
-            Owner::default(),
-            Transform::from_xyz(start.x, 0.0, start.y),
-            Visibility::Visible,
+    let owner = commands
+        .spawn((Owner::default(), Transform::from_xyz(start.x, 0.0, start.y), Visibility::Visible))
+        .with_child((
+            MoodLamp,
+            Mesh3d(meshes.add(Sphere::new(0.07))),
+            MeshMaterial3d(lamp),
+            Transform::from_xyz(0.0, 2.15, 0.0),
+            Visibility::Hidden,
         ))
-        .with_children(|o| {
-            for side in [-1.0f32, 1.0] {
-                o.spawn((
-                    Leg(side),
-                    Transform::from_xyz(side * 0.12, 0.9, 0.0),
-                    Visibility::Inherited,
-                ))
-                .with_children(|leg| {
-                    leg.spawn((
-                        Mesh3d(meshes.add(Cuboid::new(0.16, 0.85, 0.18))),
-                        MeshMaterial3d(jeans.clone()),
-                        Transform::from_xyz(0.0, -0.45, 0.0),
-                    ));
-                    leg.spawn((
-                        Mesh3d(meshes.add(Cuboid::new(0.17, 0.1, 0.3))),
-                        MeshMaterial3d(slipper.clone()),
-                        Transform::from_xyz(0.0, -0.85, -0.05),
-                    ));
-                });
-            }
-            o.spawn((
-                Mesh3d(meshes.add(Cuboid::new(0.48, 0.62, 0.28))),
-                MeshMaterial3d(shirt.clone()),
-                Transform::from_xyz(0.0, 1.22, 0.0),
-            ));
-            o.spawn((
-                Mesh3d(meshes.add(Cuboid::new(0.12, 0.6, 0.12))),
-                MeshMaterial3d(shirt),
-                Transform::from_xyz(-0.31, 1.2, 0.0),
-            ));
-            o.spawn((
-                Mesh3d(meshes.add(Sphere::new(0.14))),
-                MeshMaterial3d(skin.clone()),
-                Transform::from_xyz(0.0, 1.66, 0.0),
-            ));
-            o.spawn((
-                Mesh3d(meshes.add(Cuboid::new(0.3, 0.08, 0.3))),
-                MeshMaterial3d(hair),
-                Transform::from_xyz(0.0, 1.78, 0.02),
-            ));
-            o.spawn((
-                Mesh3d(meshes.add(Sphere::new(0.025))),
-                MeshMaterial3d(skin),
-                Transform::from_xyz(0.0, 1.66, -0.14),
-            ));
-            // Right arm holding the broom; the whole arm swings when it swats.
-            o.spawn((
-                Broom,
-                Transform::from_xyz(0.31, 1.45, 0.0),
-                Visibility::Inherited,
-            ))
-            .with_children(|arm| {
-                arm.spawn((
-                    Mesh3d(meshes.add(Cuboid::new(0.12, 0.6, 0.12))),
-                    MeshMaterial3d(materials.add(Color::srgb(0.85, 0.55, 0.2))),
-                    Transform::from_xyz(0.0, -0.25, 0.0),
-                ));
-                arm.spawn((
-                    Mesh3d(meshes.add(Cylinder::new(0.025, 1.4))),
-                    MeshMaterial3d(stick),
-                    Transform::from_xyz(0.05, -0.5, -0.15)
-                        .with_rotation(Quat::from_rotation_x(0.35)),
-                ));
-                arm.spawn((
-                    Mesh3d(meshes.add(Cuboid::new(0.3, 0.25, 0.08))),
-                    MeshMaterial3d(bristle),
-                    Transform::from_xyz(0.05, -1.15, -0.38)
-                        .with_rotation(Quat::from_rotation_x(0.35)),
-                ));
-            });
-            o.spawn((
-                MoodLamp,
-                Mesh3d(meshes.add(Sphere::new(0.09))),
-                MeshMaterial3d(lamp),
-                Transform::from_xyz(0.0, 2.1, 0.0),
-                Visibility::Hidden,
-            ));
-        });
+        .id();
+    super::body::build(&mut commands, owner, &mut meshes, &mut materials);
 }
 
-fn animate(
-    time: Res<Time>,
+/// The mood light over his head: hidden when calm, yellow when he noticed something, orange searching, red chasing.
+fn mood_lamp(
     owner: Single<&Owner>,
-    mut legs: Query<(&Leg, &mut Transform), (Without<Broom>, Without<MoodLamp>)>,
-    mut broom: Single<&mut Transform, (With<Broom>, Without<MoodLamp>)>,
     lamp: Single<(&mut Visibility, &mut MeshMaterial3d<StandardMaterial>), With<MoodLamp>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    for (leg, mut tf) in &mut legs {
-        tf.rotation = Quat::from_rotation_x((owner.walk_anim).sin() * 0.5 * leg.0);
-    }
-    let swing = if owner.state == OwnerState::Chasing {
-        -1.2 + (time.elapsed_secs() * 9.0).sin() * 0.8
-    } else {
-        0.0
-    };
-    broom.rotation = Quat::from_rotation_x(swing);
     let (mut vis, mat) = lamp.into_inner();
     *vis = if owner.awareness < 0.05 && owner.state.calm() { Visibility::Hidden } else { Visibility::Visible };
     if let Some(mut m) = materials.get_mut(&mat.0) {
@@ -491,7 +389,6 @@ fn animate(
         m.emissive = e;
     }
 }
-
 
 #[cfg(test)]
 mod tests {

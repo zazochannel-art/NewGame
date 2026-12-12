@@ -3,7 +3,7 @@
 //! Scenes: `garden` (start, facing the hole), `kitchen` (on the table by the cheese, owner chasing),
 //! `kitchen_wide` (the whole kitchen), `milo` (close-up of Milo), `living` (wide view of the living room),
 //! `run` (holds W from the garden: walks through the hole), `home` (mission "A New Home" under way, objectives
-//! on screen), `home_done` (Milo carries the cheese into the nest and the mission ends: result banner). `LI_QUALITY` picks the graphics preset.
+//! on screen), `owner` (low view of the homeowner), `home_done` (Milo carries the cheese into the nest and the mission ends: result banner). `LI_QUALITY` picks the graphics preset.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -104,6 +104,12 @@ fn run_shot(
                 *home = NewHome { step: Step::ReturnHome, explored: [true; 3], food: 4, chases: 1, time: 141.0 };
                 carrying.0 = loot.iter().find(|(_, l)| l.kind == crate::missions::Kind::Cheese).map(|(e, _)| e);
                 *cam = CameraRig::new(3.3, 0.45, 1.3);
+            }
+            "owner" => {
+                // Low view of the owner from the kitchen floor; he is walking toward the fridge.
+                mouse.translation = Vec3::new(-0.7, 0.0, -1.6);
+                owner.1.translation = Vec3::new(-1.7, 0.0, -3.4);
+                *cam = CameraRig::new(0.5, 0.12, 1.0);
             }
             "living" => {
                 mouse.translation = Vec3::new(3.0, 0.0, 4.6);
