@@ -38,6 +38,9 @@ pub struct Milo {
     pub landing: f32,
     /// Seconds left of the blink after being caught (cannot be caught again meanwhile).
     pub invulnerable: f32,
+    /// Speed multiplier from carrying something heavy and from hunger (set by `survival`).
+    pub speed_scale: f32,
+    pub can_sprint: bool,
 }
 
 impl Default for Milo {
@@ -56,6 +59,8 @@ impl Default for Milo {
             jump_held: false,
             landing: 0.0,
             invulnerable: 0.0,
+            speed_scale: 1.0,
+            can_sprint: true,
         }
     }
 }

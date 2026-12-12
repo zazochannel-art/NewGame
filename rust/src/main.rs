@@ -4,7 +4,8 @@
 //!
 //! Modules: `world` (house, collision, materials, objects, lights), `player` (Milo: movement, model,
 //! animation), `camera`, `ai` (the homeowner), `missions`, `settings` (graphics quality, controls), `ui`
-//! (font, pause menu), `demo` (scripted screenshots for testing).
+//! (font, pause menu, prompts), `items`, `interaction` (E: pick up / carry), `inventory` (Tab),
+//! `survival` (hunger), `demo` (scripted screenshots for testing).
 
 // Bevy systems take many parameters and long query types by design.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -12,9 +13,13 @@
 mod ai;
 mod camera;
 mod demo;
+mod interaction;
+mod inventory;
+mod items;
 mod missions;
 mod player;
 mod settings;
+mod survival;
 mod ui;
 mod world;
 
@@ -41,6 +46,10 @@ fn main() {
             settings::SettingsPlugin,
             ui::UiPlugin,
             world::WorldPlugin,
+            items::ItemsPlugin,
+            interaction::InteractionPlugin,
+            inventory::InventoryPlugin,
+            survival::SurvivalPlugin,
             player::PlayerPlugin,
             camera::CameraPlugin,
             ai::OwnerPlugin,

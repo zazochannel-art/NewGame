@@ -87,7 +87,7 @@ pub fn step(m: &mut Milo, pos: &mut Vec3, intent: Intent, level: &Level, dt: f32
         m.crouching = blocked;
     }
     let moving = intent.dir != Vec2::ZERO;
-    m.sprinting = intent.sprint && moving && !m.crouching;
+    m.sprinting = intent.sprint && moving && !m.crouching && m.can_sprint;
     let speed = if m.crouching {
         CROUCH
     } else if m.sprinting {
@@ -96,7 +96,7 @@ pub fn step(m: &mut Milo, pos: &mut Vec3, intent: Intent, level: &Level, dt: f32
         WALK
     } else {
         RUN
-    };
+    } * m.speed_scale;
     let target = Vec3::new(intent.dir.x, 0.0, intent.dir.y) * speed;
     let rate = if !m.grounded {
         AIR_ACCEL

@@ -151,7 +151,7 @@ fn garden(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut As
         let head = Vec3::new(x, h, z);
         commands.spawn((HousePart, Mesh3d(disc.clone()), MeshMaterial3d(stem.clone()), Transform::from_xyz(x, h * 0.5, z).with_scale(Vec3::new(0.004, h, 0.004))));
         for k in 0..2 {
-            let a = rnd(i, 7 + k) * 6.28;
+            let a = rnd(i, 7 + k) * std::f32::consts::TAU;
             let off = Vec3::new(a.cos(), 0.0, a.sin()) * 0.02;
             commands.spawn((
                 HousePart,

@@ -63,6 +63,16 @@ fn run_shot(
                 mouse.translation = Vec3::new(-2.6, 0.0, -1.5);
                 *cam = CameraRig::new(2.5, 0.25, 0.32);
             }
+            "items" => {
+                // Next to a crumb under the kitchen table: E picks it up, Tab opens the inventory.
+                mouse.translation = Vec3::new(-4.1, 0.0, -3.12);
+                *cam = CameraRig::new(0.5, 0.3, 0.6);
+            }
+            "carry" => {
+                // On the kitchen table by the cheese: E takes it in the mouth, then walk.
+                mouse.translation = Vec3::new(-4.2, 0.78, -2.98);
+                *cam = CameraRig::new(2.6, 0.35, 0.7);
+            }
             "living" => {
                 mouse.translation = Vec3::new(3.0, 0.0, 4.6);
                 *cam = CameraRig::new(0.2, 0.75, 7.0);
@@ -75,6 +85,28 @@ fn run_shot(
             }
         }
     }
+    let tap = |keys: &mut ButtonInput<KeyCode>, k: KeyCode, at: u32, frame: u32| {
+        if frame == at {
+            keys.press(k);
+        } else if frame == at + 1 {
+            keys.release(k);
+        }
+    };
+    match shot.scene.as_str() {
+        "items" => {
+            tap(&mut keys, KeyCode::KeyE, 10, shot.frame);
+            tap(&mut keys, KeyCode::Tab, 14, shot.frame);
+        }
+        "carry" => {
+            tap(&mut keys, KeyCode::KeyE, 10, shot.frame);
+            if (20..40).contains(&shot.frame) {
+                keys.press(KeyCode::KeyD);
+            } else if shot.frame == 40 {
+                keys.release(KeyCode::KeyD);
+            }
+        }
+        _ => {}
+    }
     if shot.scene == "run" && shot.frame > 2 {
         keys.press(KeyCode::KeyW);
         if shot.frame.is_multiple_of(30) {
@@ -84,6 +116,7 @@ fn run_shot(
     let at = match shot.scene.as_str() {
         "run" => 240,
         "kitchen" => 25,
+        "items" | "carry" => 70,
         _ => 90,
     };
     if shot.frame == at {

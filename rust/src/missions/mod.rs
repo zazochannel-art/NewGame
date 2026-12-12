@@ -11,17 +11,17 @@ use bevy::prelude::*;
 use crate::world::house::{GARDEN_START, NEST, Room, room_at};
 use crate::ai::{Mood, Owner};
 use crate::camera::CameraRig;
-use crate::player::{Milo, PlayerSystems};
+use crate::interaction::{Carryable, Carrying, InteractionSystems, PickedUp};
+use crate::items::{ItemAssets, ItemKind, spawn_pickup};
+use crate::player::Milo;
 use crate::ui::{Paused, UiFont};
 
 pub const LIVES: u32 = 3;
-const PICKUP_RANGE: f32 = 0.3;
 const NEST_RANGE: f32 = 0.45;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Cheese,
-    Crumb,
     Cookie,
     Key,
 }
@@ -43,7 +43,7 @@ pub const QUESTS: [Quest; 5] = [
     },
     Quest {
         title: "Firimiturile",
-        hint: "Strânge cele 6 firimituri din sufragerie",
+        hint: "Strânge cu E cele 6 firimituri din sufragerie (intră în inventar)",
     },
     Quest {
         title: "Biscuitul de pe raft",
@@ -61,7 +61,9 @@ pub struct Game {
     pub lives: u32,
     pub score: u32,
     pub time: f32,
-    pub carrying: Option<Entity>,
+    /// The living-room crumbs of mission 3 and how many were picked up.
+    pub crumbs: Vec<Entity>,
+    pub crumbs_found: usize,
     pub won: bool,
     pub swats: u32,
     banner: Option<(String, f32)>,
@@ -74,7 +76,8 @@ impl Default for Game {
             lives: LIVES,
             score: 0,
             time: 0.0,
-            carrying: None,
+            crumbs: Vec::new(),
+            crumbs_found: 0,
             won: false,
             swats: 0,
             banner: None,
@@ -119,7 +122,7 @@ struct BannerText;
 struct HelpText;
 
 const HELP: &str = "W A S D: fugi   Shift: sprint (face zgomot!)   Ctrl: pas încet   C: ghemuit   Spațiu: sari\n\
-E: ia / lasă   Click: prinde cursorul   Esc: pauză și setări   Rotița: zoom   F1: ascunde   F10: grafică\n\
+E: ia / lasă   Tab: inventar   Click: prinde cursorul   Esc: pauză și setări   Rotița: zoom   F1: ascunde   F10: grafică\n\
 Ascunde-te sub mese și scaune. Lumina de deasupra stăpânului: galben = bănuiește, roșu = te fugărește";
 
 pub struct GamePlugin;
@@ -131,9 +134,9 @@ impl Plugin for GamePlugin {
             .add_systems(Startup, (spawn_loot, spawn_hud))
             .add_systems(
                 Update,
-                (pick_and_drop, traps, progress, on_caught, carry, hud)
+                (count_crumbs, traps, progress, on_caught, hud)
                     .chain()
-                    .after(PlayerSystems)
+                    .after(InteractionSystems)
                     .run_if(|p: Res<Paused>| !p.0),
             );
     }
@@ -141,6 +144,8 @@ impl Plugin for GamePlugin {
 
 fn spawn_loot(
     mut commands: Commands,
+    mut game: ResMut<Game>,
+    items: Res<ItemAssets>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -153,48 +158,30 @@ fn spawn_loot(
             ..default()
         })
     };
-    let cheese = (
-        meshes.add(Cuboid::new(0.16, 0.08, 0.12)),
-        mat(Color::srgb(1.0, 0.82, 0.2), 0.3),
-    );
-    let crumb = (
-        meshes.add(Sphere::new(0.035).mesh().ico(1).unwrap()),
-        mat(Color::srgb(0.85, 0.6, 0.3), 0.4),
-    );
-    let cookie = (
-        meshes.add(Cylinder::new(0.08, 0.03)),
-        mat(Color::srgb(0.7, 0.45, 0.2), 0.3),
-    );
-    let key = (
-        meshes.add(Cuboid::new(0.18, 0.02, 0.05)),
-        mat(Color::srgb(0.95, 0.8, 0.3), 0.6),
-    );
-    let mut spawn =
-        |kind: Kind, home: Vec3, (mesh, mat): &(Handle<Mesh>, Handle<StandardMaterial>)| {
-            commands.spawn((
-                Loot {
-                    kind,
-                    home,
-                    delivered: false,
-                },
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(mat.clone()),
-                Transform::from_translation(home),
-            ));
-        };
-    spawn(Kind::Cheese, Vec3::new(-4.2, 0.82, -3.1), &cheese);
+    // Big quest things, carried in the mouth. Their origin is at the bottom so they sit on surfaces.
+    let mut big = |kind: Kind, name: &'static str, weight: f32, home: Vec3, mesh: Mesh, m: Handle<StandardMaterial>, h: f32| {
+        commands
+            .spawn((Loot { kind, home, delivered: false }, Carryable { name, weight }, Transform::from_translation(home), Visibility::Visible))
+            .with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m), Transform::from_xyz(0.0, h * 0.5, 0.0)));
+    };
+    let cheese = mat(Color::srgb(1.0, 0.82, 0.2), 0.2);
+    big(Kind::Cheese, "cașcavalul", 0.3, Vec3::new(-4.2, 0.78, -3.1), Cuboid::new(0.1, 0.05, 0.07).into(), cheese, 0.05);
+    let cookie = mat(Color::srgb(0.7, 0.45, 0.2), 0.2);
+    big(Kind::Cookie, "biscuitul", 0.2, Vec3::new(-1.85, 1.45, 5.7), Cylinder::new(0.045, 0.015).into(), cookie, 0.015);
+    let key = mat(Color::srgb(0.95, 0.8, 0.3), 0.4);
+    big(Kind::Key, "cheia", 0.15, Vec3::new(4.8, 0.42, -3.1), Cuboid::new(0.025, 0.008, 0.09).into(), key, 0.008);
+    // The living-room crumbs of mission 3 (they go into the inventory, and are food).
     for p in [
-        Vec3::new(2.0, 0.04, -1.0),
-        Vec3::new(5.8, 0.49, -5.1), // on the sofa
-        Vec3::new(6.5, 0.04, 1.5),
-        Vec3::new(1.6, 0.49, -5.2), // on the armchair
-        Vec3::new(3.2, 0.04, 2.6),
-        Vec3::new(7.0, 0.59, 0.5), // on the TV stand
+        Vec3::new(2.0, 0.0, -1.0),
+        Vec3::new(5.8, 0.45, -5.1), // on the sofa
+        Vec3::new(6.5, 0.0, 1.5),
+        Vec3::new(1.6, 0.45, -5.2), // on the armchair
+        Vec3::new(3.2, 0.0, 2.6),
+        Vec3::new(7.0, 0.55, 0.5), // on the TV stand
     ] {
-        spawn(Kind::Crumb, p, &crumb);
+        let e = spawn_pickup(&mut commands, &items, ItemKind::Crumb, 1, p);
+        game.crumbs.push(e);
     }
-    spawn(Kind::Cookie, Vec3::new(-1.85, 1.47, 5.7), &cookie);
-    spawn(Kind::Key, Vec3::new(4.8, 0.43, -3.1), &key);
 
     // Milo traps: a wooden board with a steel bar. Jump over them!
     let board = meshes.add(Cuboid::new(0.12, 0.015, 0.22));
@@ -283,66 +270,20 @@ fn spawn_hud(mut commands: Commands, ui: Res<UiFont>) {
 fn quest_item(quest: usize) -> Option<Kind> {
     match quest {
         1 => Some(Kind::Cheese),
-        2 => Some(Kind::Crumb),
         3 => Some(Kind::Cookie),
         4 => Some(Kind::Key),
         _ => None,
     }
 }
 
-fn pick_and_drop(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut game: ResMut<Game>,
-    mouse: Single<&Transform, With<Milo>>,
-    mut loot: Query<(Entity, &mut Loot, &mut Transform), Without<Milo>>,
-) {
-    let me = mouse.translation;
-    // Crumbs are eaten on touch, during their mission.
-    if quest_item(game.quest) == Some(Kind::Crumb) {
-        for (_, mut l, mut tf) in &mut loot {
-            if l.kind == Kind::Crumb
-                && !l.delivered
-                && tf.translation.distance(me + Vec3::Y * 0.04) < PICKUP_RANGE
-            {
-                l.delivered = true;
-                tf.translation.y = -5.0;
-                game.score += 50;
-            }
+/// Mission 3 counts the living-room crumbs as they go into the inventory.
+fn count_crumbs(mut picked: MessageReader<PickedUp>, mut game: ResMut<Game>) {
+    for p in picked.read() {
+        if game.crumbs.contains(&p.entity) {
+            game.crumbs.retain(|e| *e != p.entity);
+            game.crumbs_found += 1;
+            game.score += 50;
         }
-    }
-    if !keys.just_pressed(KeyCode::KeyE) {
-        return;
-    }
-    if let Some(carried) = game.carrying.take() {
-        if let Ok((_, _, mut tf)) = loot.get_mut(carried) {
-            tf.translation = me + Vec3::Y * 0.04; // dropped where the mouse stands
-        }
-        return;
-    }
-    let best = loot
-        .iter()
-        .filter(|(_, l, tf)| {
-            l.kind != Kind::Crumb
-                && !l.delivered
-                && tf.translation.distance(me + Vec3::Y * 0.05) < PICKUP_RANGE + 0.1
-        })
-        .map(|(e, _, _)| e)
-        .next();
-    game.carrying = best;
-}
-
-fn carry(
-    game: Res<Game>,
-    time: Res<Time>,
-    mouse: Single<&Transform, (With<Milo>, Without<Loot>)>,
-    mut loot: Query<&mut Transform, With<Loot>>,
-) {
-    if let Some(e) = game.carrying
-        && let Ok(mut tf) = loot.get_mut(e)
-    {
-        let bob = (time.elapsed_secs() * 10.0).sin() * 0.01;
-        tf.translation = mouse.translation + mouse.rotation * Vec3::new(0.0, 0.17 + bob, -0.02);
-        tf.rotation = mouse.rotation;
     }
 }
 
@@ -378,8 +319,10 @@ fn traps(
 }
 
 fn progress(
+    mut commands: Commands,
     time: Res<Time>,
     mut game: ResMut<Game>,
+    mut carrying: ResMut<Carrying>,
     mouse: Single<&Transform, With<Milo>>,
     mut loot: Query<(Entity, &mut Loot, &mut Transform), Without<Milo>>,
 ) {
@@ -390,24 +333,23 @@ fn progress(
     let me = mouse.translation;
     let done = match game.quest {
         0 => room_at(me.xz()) != Room::Outside,
-        2 => loot
-            .iter()
-            .filter(|(_, l, _)| l.kind == Kind::Crumb)
-            .all(|(_, l, _)| l.delivered),
+        2 => game.crumbs_found >= 6,
         q => {
             let want = quest_item(q);
             let mut delivered = false;
-            if let Some(e) = game.carrying
+            if let Some(e) = carrying.0
                 && let Ok((_, mut l, mut tf)) = loot.get_mut(e)
                 && Some(l.kind) == want
                 && me.xz().distance(NEST) < NEST_RANGE
             {
                 l.delivered = true;
-                tf.translation = Vec3::new(NEST.x + 0.25, 0.04, NEST.y + 0.1 - 0.1 * q as f32); // the pile of loot in the nest
+                tf.translation = Vec3::new(NEST.x + 0.25, 0.0, NEST.y + 0.1 - 0.1 * q as f32); // the pile of loot in the nest
+                tf.rotation = Quat::IDENTITY;
+                commands.entity(e).remove::<Carryable>();
                 delivered = true;
             }
             if delivered {
-                game.carrying = None;
+                carrying.0 = None;
             }
             delivered
         }
@@ -436,13 +378,14 @@ fn on_caught(
     mut loot: Query<(&Loot, &mut Transform), Without<Milo>>,
     mut owner: Single<&mut Owner>,
     mut rig: ResMut<CameraRig>,
+    mut carrying: ResMut<Carrying>,
 ) {
     if events.read().count() == 0 {
         return;
     }
     let (mut m, mut tf) = mouse.into_inner();
     // The loot goes back where it was; the mouse wakes up in the garden.
-    if let Some(e) = game.carrying.take()
+    if let Some(e) = carrying.0.take()
         && let Ok((l, mut ltf)) = loot.get_mut(e)
     {
         ltf.translation = l.home;
@@ -470,7 +413,6 @@ fn hud(
     mut game: ResMut<Game>,
     mouse: Single<(&Milo, &Transform)>,
     owner: Single<&Owner>,
-    loot: Query<&Loot>,
     mut texts: ParamSet<(
         Single<&mut Text, With<StatusText>>,
         Single<(&mut Text, &mut Node), With<BannerText>>,
@@ -494,20 +436,13 @@ fn hud(
         quest.hint
     );
     if q == 2 {
-        let eaten = loot
-            .iter()
-            .filter(|l| l.kind == Kind::Crumb && l.delivered)
-            .count();
-        s += &format!("Firimituri: {eaten}/6\n");
+        s += &format!("Firimituri: {}/6\n", game.crumbs_found.min(6));
     }
     s += &format!(
         "\nVieți: {}/{LIVES}   Scor: {}   Timp: {:.0} s\n",
         game.lives, game.score, game.time
     );
     s += &format!("Ești în: {}", room_at(mtf.translation.xz()).name());
-    if game.carrying.is_some() {
-        s += "   (cari ceva: E ca să lași jos)";
-    }
     s += match owner.mood {
         Mood::Chase => "\nSTĂPÂNUL TE FUGĂREȘTE! Fugi și ascunde-te!",
         Mood::Search => "\nStăpânul te caută...",

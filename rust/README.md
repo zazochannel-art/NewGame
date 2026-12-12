@@ -13,7 +13,7 @@ camera, sight, settings, meshes).
 
 ## Controls
 WASD move · Mouse look (click to grab) · Space jump (hold for higher) · Left Shift sprint (noisy) ·
-Left Ctrl walk · C crouch (quiet) · E pick up / drop · Wheel camera zoom · Esc pause + settings ·
+Left Ctrl walk · C crouch (quiet) · E pick up / carry / drop · Tab inventory (1-8 select, F eat, X drop) · Wheel camera zoom · Esc pause + settings ·
 F10 graphics quality · F1 hide help.
 
 ## Code
@@ -28,8 +28,12 @@ F10 graphics quality · F1 hide help.
 | `ai/` | the homeowner (patrol, suspicion, chase, search) |
 | `missions/` | missions, loot, traps, HUD |
 | `settings.rs` | quality Low/Medium/High/Ultra (Ultra: SSAO + TAA + bloom), `settings.cfg` |
-| `ui/` | font, pause menu |
-| `demo.rs` | `LI_SHOT=out.png LI_SCENE=garden|kitchen|kitchen_wide|milo|living|run LI_QUALITY=ultra` screenshots |
+| `ui/` | font, pause menu, prompt and toast messages |
+| `items.rs` | item kinds (food, wood, fabric, household), their models and where they lie |
+| `interaction/` | focus on the nearest thing in reach, E to pick up (inventory) or carry in the mouth (slows Milo) |
+| `inventory/` | 8 stacked slots, Tab panel, eat / drop |
+| `survival.rs` | satiety: runs down, food fills it; hungry = no sprint, starving = slower |
+| `demo.rs` | `LI_SHOT=out.png LI_SCENE=garden|kitchen|kitchen_wide|milo|items|carry|living|run LI_QUALITY=ultra` screenshots |
 
 ## Models
 Object names that can be replaced by GLB files: `kitchen_counter`, `wall_cabinets`, `fridge`, `kitchen_table`,

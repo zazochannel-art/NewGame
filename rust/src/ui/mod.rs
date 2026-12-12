@@ -11,6 +11,29 @@ pub struct Paused(pub bool);
 #[derive(Resource, Clone)]
 pub struct UiFont(pub Handle<Font>);
 
+/// The action prompt at the bottom centre ("E – ia Firimitură"), set each frame by interaction.
+#[derive(Resource, Default)]
+pub struct Prompt(pub Option<String>);
+
+/// A short message under the prompt that fades after a few seconds.
+#[derive(Resource, Default)]
+pub struct Toast {
+    text: String,
+    left: f32,
+}
+
+impl Toast {
+    pub fn show(&mut self, text: impl Into<String>) {
+        self.text = text.into();
+        self.left = 3.0;
+    }
+}
+
+#[derive(Component)]
+struct PromptText;
+#[derive(Component)]
+struct ToastText;
+
 impl UiFont {
     pub fn text(&self, size: f32) -> TextFont {
         TextFont { font: self.0.clone().into(), font_size: FontSize::Px(size), ..default() }
@@ -32,8 +55,11 @@ impl Plugin for UiPlugin {
             .add(Font::from_bytes(include_bytes!("../../assets/fonts/FiraSans-Medium.ttf").to_vec()));
         app.insert_resource(UiFont(font))
             .init_resource::<Paused>()
-            .add_systems(Startup, spawn_menu)
-            .add_systems(Update, (toggle, menu_keys, show_menu).chain());
+            .init_resource::<Prompt>()
+            .init_resource::<Toast>()
+            .add_systems(Startup, (spawn_menu, spawn_prompt))
+            .add_systems(Update, (toggle, menu_keys, show_menu).chain())
+            .add_systems(PostUpdate, show_prompt);
     }
 }
 
@@ -69,6 +95,55 @@ fn spawn_menu(mut commands: Commands, font: Res<UiFont>) {
             p.spawn((PauseSettingsText, Text::new(""), font.text(19.0), TextColor(Color::srgb(0.75, 0.9, 1.0)), TextLayout::justify(Justify::Center)));
             p.spawn((Text::new("Esc – înapoi în joc"), font.text(17.0), TextColor(Color::srgb(0.7, 0.7, 0.72))));
         });
+}
+
+fn spawn_prompt(mut commands: Commands, font: Res<UiFont>) {
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            bottom: px(118),
+            width: percent(100),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(6),
+            ..default()
+        })
+        .with_children(|p| {
+            p.spawn((
+                PromptText,
+                Text::new(""),
+                font.text(22.0),
+                TextColor(Color::srgb(1.0, 0.95, 0.75)),
+                TextShadow::default(),
+                Node { padding: UiRect::axes(px(12), px(4)), ..default() },
+                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+                Visibility::Hidden,
+            ));
+            p.spawn((ToastText, Text::new(""), font.text(18.0), TextColor(Color::WHITE), TextShadow::default()));
+        });
+}
+
+fn show_prompt(
+    time: Res<Time<Real>>,
+    prompt: Res<Prompt>,
+    mut toast: ResMut<Toast>,
+    mut ptext: Single<(&mut Text, &mut Visibility), (With<PromptText>, Without<ToastText>)>,
+    mut ttext: Single<(&mut Text, &mut TextColor), With<ToastText>>,
+) {
+    let (text, vis) = &mut *ptext;
+    match &prompt.0 {
+        Some(p) => {
+            if text.0 != *p {
+                text.0 = p.clone();
+            }
+            **vis = Visibility::Inherited;
+        }
+        None => **vis = Visibility::Hidden,
+    }
+    toast.left = (toast.left - time.delta_secs()).max(0.0);
+    let (text, color) = &mut *ttext;
+    text.0 = if toast.left > 0.0 { toast.text.clone() } else { String::new() };
+    color.0 = Color::srgba(1.0, 1.0, 1.0, toast.left.min(1.0));
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut paused: ResMut<Paused>, mut time: ResMut<Time<Virtual>>) {
