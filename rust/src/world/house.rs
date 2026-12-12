@@ -131,6 +131,40 @@ pub enum HideKind {
     Nest,
 }
 
+/// Something hanging that Milo can climb: a tablecloth, a towel, a cable, a bed sheet. `area` is the thin
+/// hanging thing; `normal` (an axis in x, z) points from it to where Milo hangs. At the top he climbs over
+/// onto the surface it hangs from.
+#[derive(Clone, Copy, Debug)]
+pub struct Climb {
+    pub name: &'static str,
+    pub area: Aabb,
+    pub normal: Vec2,
+}
+
+impl Climb {
+    /// Along-the-surface direction.
+    pub fn tangent(&self) -> Vec2 {
+        Vec2::new(-self.normal.y, self.normal.x)
+    }
+    /// The plane of the outer face, as a distance along the normal.
+    pub fn face(&self) -> f32 {
+        let c = self.area.center().xz();
+        let half = self.area.size().xz() * 0.5;
+        c.dot(self.normal) + (half * self.normal.abs()).element_sum()
+    }
+    /// Where a body of `radius` hangs on it at `p` (keeps height and position along the surface).
+    pub fn hang(&self, p: Vec3, radius: f32) -> Vec3 {
+        let xz = p.xz();
+        let off = self.face() + radius + 0.005 - xz.dot(self.normal);
+        let t = self.tangent();
+        let c = self.area.center().xz();
+        let half = (self.area.size().xz() * 0.5 * t.abs()).element_sum();
+        let along = (xz - c).dot(t).clamp(-half, half) - (xz - c).dot(t);
+        let q = xz + self.normal * off + t * along;
+        Vec3::new(q.x, p.y, q.y)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct HideSpot {
     pub area: Aabb,
@@ -144,6 +178,7 @@ pub struct Level {
     pub walls: Vec<Aabb>,
     pub parts: Vec<Part>,
     pub hides: Vec<HideSpot>,
+    pub climbs: Vec<Climb>,
     group: u16,
     model: Option<&'static str>,
 }
@@ -237,7 +272,36 @@ impl Level {
         l.kitchen();
         l.living_room();
         l.bedroom();
+        l.climbables();
         l
+    }
+
+    /// Things hanging down that Milo can climb (a second way up besides jumping from chair to table etc.).
+    fn climbables(&mut self) {
+        let add = |l: &mut Self, name: &'static str, area: Aabb, normal: Vec2, mat: Mat| {
+            l.climbs.push(Climb { name, area, normal });
+            l.decor(area, Shape::Box, mat);
+        };
+        // Kitchen: the tablecloth hangs over the front edge of the table (the side toward the living room door).
+        add(self, "fața de masă", Aabb::new(Vec3::new(-3.95, 0.12, -2.555), Vec3::new(-3.3, 0.785, -2.545)), Vec2::Y, Mat::Tablecloth);
+        // A tea towel over the worktop edge by the hob: jump to grab it, climb onto the worktop.
+        add(self, "prosopul", Aabb::new(Vec3::new(-2.75, 0.4, -5.27), Vec3::new(-2.52, 0.905, -5.26)), Vec2::Y, Mat::Towel);
+        // Living room: the TV cable down the side of the TV stand.
+        add(self, "cablul televizorului", Aabb::new(Vec3::new(7.49, 0.0, -0.05), Vec3::new(7.5, 0.555, -0.02)), Vec2::NEG_X, Mat::Cable);
+        // Bedroom: the sheet hanging down the side of the bed, and a phone cable down the front of the bookshelf.
+        add(self, "cearșaful", Aabb::new(Vec3::new(-6.4, 0.06, 2.6), Vec3::new(-6.39, 0.5, 3.9)), Vec2::X, Mat::Sheet);
+        add(self, "cablul încărcătorului", Aabb::new(Vec3::new(-1.62, 0.05, 5.49), Vec3::new(-1.6, 1.455, 5.5)), Vec2::NEG_Y, Mat::Cable);
+    }
+
+    /// The climbable thing Milo (feet at `p`, `height` tall) is right in front of, if any.
+    pub fn climb_near(&self, p: Vec3, radius: f32, height: f32) -> Option<usize> {
+        self.climbs.iter().position(|c| {
+            let d = p.xz().dot(c.normal) - c.face();
+            let t = c.tangent();
+            let along = (p.xz() - c.area.center().xz()).dot(t).abs();
+            let half = (c.area.size().xz() * 0.5 * t.abs()).element_sum();
+            d > -0.02 && d < radius + 0.05 && along <= half + 0.02 && p.y < c.area.max.y - 0.03 && p.y + height + 0.05 > c.area.min.y
+        })
     }
 
     /// The detailed kitchen: run of base cabinets with a stone worktop, sink and hob along the north wall,
@@ -554,6 +618,21 @@ mod tests {
         let mut pos = Vec3::new(-7.4, 0.0, -1.6);
         move_body(&level, &mut pos, Vec3::new(0.0, 0.0, 2.0), 0.08, 0.12, 0.05);
         assert!(pos.z < -1.2, "went through the box wall: {pos}");
+    }
+
+    #[test]
+    fn climbables_hang_free_and_lead_onto_a_surface() {
+        let level = Level::build();
+        for c in &level.climbs {
+            let mid = c.area.center();
+            let p = c.hang(Vec3::new(mid.x, c.area.min.y.max(0.0), mid.z), 0.07);
+            assert!(!level.inside_any(p + Vec3::Y * 0.06), "{}: hanging spot is inside something", c.name);
+            assert_eq!(level.climb_near(p, 0.07, 0.12), level.climbs.iter().position(|o| o.name == c.name));
+            // Over the top: a surface at the height the thing hangs from.
+            let over = p.xz() - c.normal * 0.18;
+            let g = level.ground_under(over, 0.05, c.area.max.y + 0.05, 0.001);
+            assert!((g - c.area.max.y).abs() < 0.06, "{}: nothing to climb onto (ground {g})", c.name);
+        }
     }
 
     #[test]

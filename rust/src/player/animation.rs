@@ -1,6 +1,6 @@
 //! Procedural animation for Milo, driven by the movement state: facing, body bob and lean, scurrying paws,
 //! a tail that sways and trails behind, squash on landing and stretch in a jump, crouching low, sniffing,
-//! ear twitches and blinking. The blink after being caught flashes the whole model.
+//! ear twitches and blinking. Climbing turns him nose-up against the surface, paws reaching in turn. The blink after being caught flashes the whole model.
 
 use bevy::prelude::*;
 
@@ -13,6 +13,8 @@ pub(super) struct Gait {
     phase: f32,
     lean: f32,
     tail_lift: f32,
+    climb: f32,
+    last_y: f32,
 }
 
 pub fn animate(
@@ -35,12 +37,16 @@ pub fn animate(
     root.rotation = Quat::from_rotation_y(m.yaw);
     *vis = if m.invulnerable > 0.0 && (t * 12.0).sin() < 0.0 { Visibility::Hidden } else { Visibility::Inherited };
 
-    let speed = m.speed();
-    let moving = speed > 0.05 && m.grounded;
+    let climbing = m.climbing.is_some();
+    let climb_speed = if climbing { (root.translation.y - gait.last_y).abs() / dt.max(1e-4) } else { 0.0 };
+    gait.last_y = root.translation.y;
+    gait.climb += ((climbing as u8 as f32) - gait.climb) * (dt * 12.0).min(1.0);
+    let speed = if climbing { climb_speed } else { m.speed() };
+    let moving = speed > 0.05 && (m.grounded || climbing);
     // Stride: a mouse scurries with quick short steps (about 0.05 m per step).
     gait.phase += dt * speed / 0.05 * std::f32::consts::PI;
     let run = (speed / SPRINT).min(1.0);
-    let target_lean = if m.grounded { run * 0.12 } else { (-m.vel_y * 0.08).clamp(-0.3, 0.35) };
+    let target_lean = if climbing { 0.0 } else if m.grounded { run * 0.12 } else { (-m.vel_y * 0.08).clamp(-0.3, 0.35) };
     gait.lean += (target_lean - gait.lean) * (dt * 10.0).min(1.0);
     gait.tail_lift += ((if moving { 0.25 + run * 0.2 } else { 0.05 }) - gait.tail_lift) * (dt * 5.0).min(1.0);
 
@@ -50,8 +56,8 @@ pub fn animate(
         let bob = if moving { gait.phase.sin().abs() * 0.006 * (0.4 + run) } else { (t * 2.2).sin() * 0.0012 };
         let stretch = if m.grounded { 0.0 } else { (m.vel_y * 0.03).clamp(-0.08, 0.15) };
         let squash = m.landing * 0.35 + if m.crouching { 0.32 } else { 0.0 };
-        rig.translation = Vec3::new(0.0, bob, 0.0);
-        rig.rotation = Quat::from_rotation_x(-gait.lean);
+        rig.translation = Vec3::new(0.0, bob + gait.climb * 0.05, -gait.climb * 0.05);
+        rig.rotation = Quat::from_rotation_x(-gait.lean + gait.climb * 1.3);
         rig.scale = Vec3::new(1.0 + squash * 0.45 - stretch * 0.3, 1.0 - squash + stretch, 1.0 + squash * 0.25 + stretch * 0.4);
     }
     // Paws: diagonal pairs move together; tucked in the air.
@@ -60,6 +66,9 @@ pub fn animate(
         let (swing, lift) = if moving {
             let s = (gait.phase + pair).sin();
             (s * 0.014 * (0.5 + run), (gait.phase + pair).cos().max(0.0) * 0.008)
+        } else if climbing {
+            // Holding on: front paws up, back paws braced.
+            (if paw.front { -0.008 } else { 0.004 }, 0.0)
         } else if !m.grounded {
             (if paw.front { -0.006 } else { 0.006 }, 0.01)
         } else {

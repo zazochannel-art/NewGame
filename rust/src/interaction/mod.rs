@@ -91,8 +91,19 @@ fn focus(
     milo: Single<(&Milo, &Transform)>,
     pickups: Query<(Entity, &GlobalTransform, &Pickup)>,
     carryables: Query<(Entity, &GlobalTransform, &Carryable)>,
+    level: Res<Level>,
 ) {
     let (m, tf) = *milo;
+    if let Some(i) = m.climbing {
+        focus.0 = None;
+        let warn = if m.grip < 0.3 { "  OBOSEȘTI!" } else { "" };
+        prompt.0 = Some(format!(
+            "Te cațeri pe {}: W sus · S jos · Spațiu sari · C dai drumul   Prindere {:.0}%{warn}",
+            level.climbs[i].name,
+            m.grip * 100.0
+        ));
+        return;
+    }
     if let Some(e) = carrying.0 {
         focus.0 = None;
         let name = carryables.get(e).map_or("", |(_, _, c)| c.name);

@@ -43,7 +43,7 @@ pub struct Quest {
 pub const QUESTS: [Quest; 4] = [
     Quest {
         title: "O casă nouă",
-        hint: "Urcă pe scaun, apoi pe masa din bucătărie, ca să ajungi la cașcaval. Ascunde-te (Q) dacă vine stăpânul",
+        hint: "Urcă pe masa din bucătărie (pe scaun sau cățărat pe fața de masă) la cașcaval. Ascunde-te (Q) dacă vine stăpânul",
     },
     Quest {
         title: "Firimiturile",
@@ -130,7 +130,7 @@ struct HelpText;
 
 const HELP: &str = "W A S D: fugi   Shift: sprint (face zgomot!)   Ctrl: pas încet   C: ghemuit   Q: ascunde-te   Spațiu: sari\n\
 E: ia / lasă   Tab: inventar   Click: prinde cursorul   Esc: pauză și setări   Rotița: zoom   F1: ascunde   F10: grafică\n\
-Ascunde-te (Q) sub mese, sub pat, în cutie sau în dulap, dar nu sub ochii lui. Sus vezi ce face stăpânul și cât de atent e.";
+Fugi spre o față de masă, un prosop sau un cablu ca să te cațeri. Ascunde-te (Q) sub mese, sub pat, în cutie sau în dulap, dar nu sub ochii lui. Sus vezi ce face stăpânul și cât de atent e.";
 
 pub struct GamePlugin;
 

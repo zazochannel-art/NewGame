@@ -37,6 +37,10 @@ pub enum Mat {
     Apple,
     Orange,
     Bread,
+    Tablecloth,
+    Towel,
+    Cable,
+    Sheet,
 }
 
 #[derive(Resource)]
@@ -243,6 +247,10 @@ pub fn build(images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial
     map.insert(Mat::Apple, add2(Color::srgb(0.75, 0.08, 0.06), 0.35));
     map.insert(Mat::Orange, add2(Color::srgb(0.95, 0.5, 0.08), 0.5));
     map.insert(Mat::Bread, add2(Color::srgb(0.78, 0.52, 0.25), 0.85));
+    map.insert(Mat::Tablecloth, add2(Color::srgb(0.8, 0.22, 0.2), 0.95));
+    map.insert(Mat::Towel, add2(Color::srgb(0.35, 0.6, 0.78), 0.98));
+    map.insert(Mat::Cable, add2(Color::srgb(0.06, 0.06, 0.07), 0.45));
+    map.insert(Mat::Sheet, add2(Color::srgb(0.88, 0.9, 0.96), 0.9));
     map.insert(
         Mat::Sky,
         materials.add(StandardMaterial {

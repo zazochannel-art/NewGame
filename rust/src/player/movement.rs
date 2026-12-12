@@ -1,6 +1,8 @@
 //! Milo's movement: camera-relative WASD with acceleration and braking, walk (Ctrl) / run / sprint (Shift)
 //! / crouch (C), gravity, a jump with coyote time, input buffering and variable height, landing impact.
-//! Collision is the level's boxes (sub-stepped, see `house::move_body`).
+//! Collision is the level's boxes (sub-stepped, see `house::move_body`). Running into something hanging
+//! (tablecloth, towel, cable, sheet; see `house::Climb`) grabs it: W/S climb, A/D sideways, at the top Milo
+//! pulls himself onto the surface, Space jumps off, C lets go. Grip runs out after a few seconds.
 
 use bevy::prelude::*;
 
@@ -24,6 +26,11 @@ const BUFFER: f32 = 0.12;
 const STEP: f32 = 0.05;
 /// Landing faster than this (m/s) squashes Milo and makes noise.
 const HARD_LANDING: f32 = 3.0;
+pub const CLIMB_SPEED: f32 = 0.45;
+/// Seconds of climbing on a full grip (hanging still uses it at half the rate).
+pub const GRIP_SECS: f32 = 7.0;
+/// Below this grip he can't grab on again.
+const MIN_GRIP: f32 = 0.25;
 
 /// What the player is asking for this frame (separate from the keyboard so tests and demos can drive it).
 #[derive(Default, Clone, Copy, Debug)]
@@ -76,6 +83,13 @@ fn approach(v: Vec3, target: Vec3, max: f32) -> Vec3 {
 pub fn step(m: &mut Milo, pos: &mut Vec3, intent: Intent, level: &Level, dt: f32) {
     m.invulnerable = (m.invulnerable - dt).max(0.0);
     m.landing = (m.landing - dt * 4.0).max(0.0);
+    if let Some(i) = m.climbing {
+        climb(m, pos, intent, level, i, dt);
+        return;
+    }
+    if m.grounded {
+        m.grip = (m.grip + dt * 0.5).min(1.0);
+    }
 
     // Crouch, but only stand up if there is head room.
     if intent.crouch {
@@ -120,12 +134,21 @@ pub fn step(m: &mut Milo, pos: &mut Vec3, intent: Intent, level: &Level, dt: f32
         }
     }
     if moving {
-        let face = f32::atan2(-intent.dir.x, -intent.dir.y);
-        let mut diff = (face - m.yaw).rem_euclid(std::f32::consts::TAU);
-        if diff > std::f32::consts::PI {
-            diff -= std::f32::consts::TAU;
-        }
-        m.yaw += diff * (dt * 14.0).min(1.0);
+        turn_to(m, f32::atan2(-intent.dir.x, -intent.dir.y), dt);
+    }
+    // Running into something hanging: grab it.
+    if moving && !m.crouching && m.grip >= MIN_GRIP
+        && let Some(i) = level.climb_near(*pos, RADIUS, m.height())
+        && intent.dir.dot(-level.climbs[i].normal) > 0.6
+        && !(m.grounded && pos.y >= level.climbs[i].area.max.y - 0.1)
+    {
+        m.climbing = Some(i);
+        m.vel = Vec3::ZERO;
+        m.vel_y = 0.0;
+        m.grounded = false;
+        m.jump_held = false;
+        *pos = level.climbs[i].hang(*pos, RADIUS);
+        return;
     }
 
     // Jump: buffered presses, coyote time after running off a ledge, cut short when released early.
@@ -183,6 +206,87 @@ pub fn step(m: &mut Milo, pos: &mut Vec3, intent: Intent, level: &Level, dt: f32
     };
     m.noise = gait.max(landing_noise).max(m.noise - dt * 3.0);
     m.noisy = m.sprinting && m.grounded || landing_noise > 0.5;
+}
+
+fn turn_to(m: &mut Milo, face: f32, dt: f32) {
+    let mut diff = (face - m.yaw).rem_euclid(std::f32::consts::TAU);
+    if diff > std::f32::consts::PI {
+        diff -= std::f32::consts::TAU;
+    }
+    m.yaw += diff * (dt * 14.0).min(1.0);
+}
+
+/// One step hanging on climbable `i`.
+fn climb(m: &mut Milo, pos: &mut Vec3, intent: Intent, level: &Level, i: usize, dt: f32) {
+    let c = level.climbs[i];
+    let (n, t) = (c.normal, c.tangent());
+    let up = intent.dir.dot(-n);
+    let side = intent.dir.dot(t);
+    let busy = up.abs() > 0.3 || side.abs() > 0.3;
+    m.grip -= dt / GRIP_SECS * if busy { 1.0 } else { 0.5 };
+    m.crouching = false;
+    m.sprinting = false;
+    m.grounded = false;
+    m.air_time = 0.0;
+    m.vel = Vec3::ZERO;
+    m.vel_y = 0.0;
+    turn_to(m, f32::atan2(n.x, n.y), dt);
+    let let_go = |m: &mut Milo| {
+        m.climbing = None;
+        m.air_time = COYOTE;
+    };
+    m.jump_buffer = if intent.jump_pressed { 0.0 } else { m.jump_buffer + dt };
+    if intent.jump_pressed {
+        // Spring off backwards.
+        let_go(m);
+        m.vel = Vec3::new(n.x, 0.0, n.y) * 1.8;
+        m.vel_y = 2.8;
+        m.jump_buffer = f32::INFINITY;
+        return;
+    }
+    if intent.crouch || m.grip <= 0.0 {
+        let_go(m);
+        m.grip = m.grip.max(0.0);
+        return;
+    }
+    // Climb: W up, S down, A/D sideways (W/S already mean "toward/away from the wall" in camera space).
+    let mut p = *pos;
+    if up.abs() > 0.3 {
+        p.y += up.signum() * CLIMB_SPEED * up.abs().min(1.0) * dt;
+    }
+    if side.abs() > 0.3 {
+        let s = side * CLIMB_SPEED * 0.8 * dt;
+        p.x += t.x * s;
+        p.z += t.y * s;
+    }
+    p = c.hang(p, RADIUS);
+    // At the top: pull up onto the surface it hangs from.
+    let top = c.area.max.y;
+    if p.y >= top - HEIGHT * 0.5 {
+        let over = p.xz() - n * (RADIUS * 2.0 + 0.05);
+        let g = level.ground_under(over, RADIUS * 0.8, top + 0.06, 0.001);
+        if up > 0.3 && (g - top).abs() < 0.06 && !level.inside_any(Vec3::new(over.x, g + HEIGHT * 0.5, over.y)) {
+            *pos = Vec3::new(over.x, g, over.y);
+            m.climbing = None;
+            m.grounded = true;
+            return;
+        }
+        p.y = top - HEIGHT * 0.5;
+    }
+    // At the bottom: climbing down onto the ground lets go.
+    let ground = level.ground_under(p.xz(), RADIUS * 0.8, pos.y, 0.001);
+    if p.y <= ground {
+        p.y = ground;
+        if up < -0.3 {
+            *pos = p;
+            let_go(m);
+            m.grounded = true;
+            return;
+        }
+    }
+    *pos = p;
+    m.noise = (if busy { 0.12 } else { 0.0f32 }).max(m.noise - dt * 3.0);
+    m.noisy = false;
 }
 
 #[cfg(test)]
@@ -306,5 +410,52 @@ mod tests {
         step(&mut m, &mut pos, Intent { crouch: true, ..default() }, &level, 1.0 / 60.0);
         step(&mut m, &mut pos, Intent::default(), &level, 1.0 / 60.0);
         assert!(m.crouching, "stood up into the ceiling");
+    }
+
+    #[test]
+    fn climbs_the_tablecloth_onto_the_table() {
+        let level = Level::build();
+        let i = level.climbs.iter().position(|c| c.name == "fața de masă").unwrap();
+        let c = level.climbs[i];
+        // In front of the cloth, running at it (toward -z).
+        let mut pos = Vec3::new(c.area.center().x, 0.0, c.area.max.z + 0.3);
+        let mut m = Milo::default();
+        let toward = Intent { dir: -c.normal, ..default() };
+        run(&mut m, &mut pos, &level, toward, 0.5);
+        assert_eq!(m.climbing, Some(i), "grabbed the cloth at {pos}");
+        for _ in 0..180 {
+            step(&mut m, &mut pos, toward, &level, 1.0 / 60.0);
+            if m.climbing.is_none() {
+                break;
+            }
+        }
+        assert_eq!(m.climbing, None);
+        assert!((pos.y - 0.78).abs() < 0.01 && m.grounded, "on the table: {pos}");
+        assert!(m.grip > 0.0 && m.grip < 1.0);
+    }
+
+    #[test]
+    fn grip_runs_out_and_space_jumps_off() {
+        let level = Level::build();
+        let i = level.climbs.iter().position(|c| c.name == "cablul încărcătorului").unwrap();
+        let c = level.climbs[i];
+        let mut pos = c.hang(Vec3::new(0.0, 0.3, 0.0), RADIUS);
+        let mut m = Milo { climbing: Some(i), grounded: false, ..default() };
+        // Hanging still: slips off after about two full grips' worth of time.
+        run(&mut m, &mut pos, &level, Intent::default(), GRIP_SECS * 2.0 + 0.5);
+        assert_eq!(m.climbing, None, "slipped off");
+        assert!(pos.y < 0.01, "fell to the floor");
+        // Can't grab on again straight away.
+        let toward = Intent { dir: -c.normal, ..default() };
+        run(&mut m, &mut pos, &level, toward, 0.2);
+        assert_eq!(m.climbing, None);
+        // Rested: climbs again, then jumps off backwards.
+        run(&mut m, &mut pos, &level, Intent::default(), 3.0);
+        run(&mut m, &mut pos, &level, toward, 1.0);
+        assert_eq!(m.climbing, Some(i));
+        let before = pos;
+        step(&mut m, &mut pos, Intent { jump_pressed: true, jump_held: true, ..default() }, &level, 1.0 / 60.0);
+        run(&mut m, &mut pos, &level, Intent::default(), 0.2);
+        assert!(m.climbing.is_none() && (pos - before).xz().dot(c.normal) > 0.07, "jumped away from it");
     }
 }

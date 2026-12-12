@@ -43,6 +43,10 @@ pub struct Milo {
     pub can_sprint: bool,
     /// Hiding in a hiding spot (Q): can't move, can't be seen.
     pub hidden: Option<HideKind>,
+    /// Climbing this climbable (index into `Level::climbs`).
+    pub climbing: Option<usize>,
+    /// 0..1 grip strength for climbing: drains while hanging, refills on the ground. At 0 Milo slips off.
+    pub grip: f32,
 }
 
 impl Default for Milo {
@@ -64,6 +68,8 @@ impl Default for Milo {
             speed_scale: 1.0,
             can_sprint: true,
             hidden: None,
+            climbing: None,
+            grip: 1.0,
         }
     }
 }

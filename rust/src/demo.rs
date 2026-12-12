@@ -3,7 +3,7 @@
 //! Scenes: `garden` (start, facing the hole), `kitchen` (on the table by the cheese, owner chasing),
 //! `kitchen_wide` (the whole kitchen), `milo` (close-up of Milo), `living` (wide view of the living room),
 //! `run` (holds W from the garden: walks through the hole), `home` (mission "A New Home" under way, objectives
-//! on screen), `owner` (low view of the homeowner), `home_done` (Milo carries the cheese into the nest and the mission ends: result banner). `LI_QUALITY` picks the graphics preset.
+//! on screen), `owner` (low view of the homeowner), `climb` (climbing the tablecloth), `home_done` (Milo carries the cheese into the nest and the mission ends: result banner). `LI_QUALITY` picks the graphics preset.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -111,6 +111,11 @@ fn run_shot(
                 owner.1.translation = Vec3::new(-1.7, 0.0, -3.4);
                 *cam = CameraRig::new(0.5, 0.12, 1.0);
             }
+            "climb" => {
+                // In front of the tablecloth; W climbs it.
+                mouse.translation = Vec3::new(-3.6, 0.0, -2.25);
+                *cam = CameraRig::new(0.45, 0.15, 0.6);
+            }
             "living" => {
                 mouse.translation = Vec3::new(3.0, 0.0, 4.6);
                 *cam = CameraRig::new(0.2, 0.75, 7.0);
@@ -149,6 +154,11 @@ fn run_shot(
                 keys.release(KeyCode::KeyD);
             }
         }
+        "climb" => {
+            if shot.frame >= 3 {
+                keys.press(KeyCode::KeyW);
+            }
+        }
         "home_done" => {
             if (4..40).contains(&shot.frame) {
                 keys.press(KeyCode::KeyW);
@@ -168,6 +178,7 @@ fn run_shot(
         "run" => 240,
         "kitchen" => 25,
         "home_done" => 22,
+        "climb" => 24,
         "items" | "carry" | "hide" => 70,
         _ => 90,
     };

@@ -13,17 +13,17 @@ camera, sight, settings, meshes).
 
 ## Controls
 WASD move · Mouse look (click to grab) · Space jump (hold for higher) · Left Shift sprint (noisy) ·
-Left Ctrl walk · C crouch (quiet) · Q hide in a hiding spot · E pick up / carry / drop · Tab inventory (1-8 select, F eat, X drop) · Wheel camera zoom · Esc pause + settings ·
+Left Ctrl walk · C crouch (quiet) · Q hide in a hiding spot · run into a tablecloth/towel/cable to climb it (W/S, Space jumps off, C lets go) · E pick up / carry / drop · Tab inventory (1-8 select, F eat, X drop) · Wheel camera zoom · Esc pause + settings ·
 F10 graphics quality · F1 hide help.
 
 ## Code
 | Module | What |
 |---|---|
-| `world/house.rs` | rooms, detailed kitchen, furniture colliders, hiding spots, sub-stepped collision |
+| `world/house.rs` | rooms, detailed kitchen, furniture colliders, hiding spots, climbables (tablecloth, tea towel, TV cable, bed sheet, charger cable), sub-stepped collision |
 | `world/materials.rs` | PBR materials with procedural tiling textures (tiles, boards, wood, plaster, stone, fabric) |
 | `world/objects.rs` | meshes for the parts; `assets/models/<name>.glb` replaces an object if present |
 | `world/mod.rs` | floors, ceiling, garden, sun and room lamps |
-| `player/` | Milo: movement (accel, walk/run/sprint/crouch, coyote time, jump buffer, variable jump, landing), model, procedural animation |
+| `player/` | Milo: movement (accel, walk/run/sprint/crouch, coyote time, jump buffer, variable jump, landing, climbing hanging things with a grip that runs out), model, procedural animation |
 | `camera/` | third-person camera: smoothing, sensitivity, collision |
 | `ai/` | the homeowner: `body.rs` jointed body from rounded primitives (glasses, moustache, sweater, jeans, slippers, broom) with procedural walk/run/search/work/swat animation (`assets/models/owner.glb` replaces it), `family.rs` routine + states Idle/Walking/Routine/Suspicious/Investigating/Searching/Chasing/Returning, `perception.rs` sight and hearing (rough guesses only), `navigation.rs` doorways and steering |
 | `stealth/` | `noise.rs` noise events muffled by walls, `detection.rs` visibility + on-screen indicator, `hiding.rs` Q in hiding spots |
