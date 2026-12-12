@@ -2,6 +2,7 @@
 //! the procedural animation in `animation.rs`.
 
 mod animation;
+mod clips;
 mod model;
 pub mod movement;
 
@@ -92,6 +93,7 @@ pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(clips::plugin);
         app.add_systems(Startup, spawn).add_systems(
             Update,
             (movement::control, animation::animate).chain().in_set(PlayerSystems).run_if(|p: Res<Paused>| !p.0),

@@ -46,6 +46,9 @@ the bottom centre of the object, metres, Y up. Collision stays the built-in boxe
 
 The furniture in `assets/models/` is from Poly Haven (realistic, CC0, 2k PBR textures packed into the GLBs);
 the fridge, bin, TV and the cheese/cookie are from Kenney's Furniture Kit and Food Kit (CC0).
+Milo is Quaternius' animated Rat (CC0, mirror: github.com/trebeljahr/quaternius-showcase,
+public/glb/easy_enemies_pack/Rat.glb); its Idle/Walk/Run/Jump clips follow the movement (`player/clips.rs`).
+Delete `milo.glb` to get the built-in procedural mouse back.
 `tools/bake_models.py` fits them to the game's boxes (scale + bottom-centre origin); to redo it:
 `cargo test dump_model_boxes -- --ignored --nocapture | grep ^BOX | python3 tools/bake_models.py <sources> assets/models`
 where `<sources>/kenney` is Kenney's 3d folder (mirror: github.com/shorepine/kenney, 3d/furniture and 3d/food) and

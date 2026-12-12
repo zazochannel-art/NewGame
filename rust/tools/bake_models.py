@@ -12,7 +12,7 @@ centre to the origin, which is what the game expects. Only the JSON chunk change
 """
 import json, math, struct, sys
 
-# object -> (file, fit[, turn degrees]): fit "xyz" stretches to the whole box, "xz" keeps the model's proportions in
+# object -> (file, fit[, turn degrees[, pivot z]]): fit "z" scales evenly by the length; fit "xyz" stretches to the whole box, "xz" keeps the model's proportions in
 # height (for objects whose collider is only the low, solid part, like the armchair seat).
 MAP = {
     # Realistic (Poly Haven, CC0, 2k PBR textures).
@@ -33,10 +33,13 @@ MAP = {
     "tv": ("kenney/furniture/televisionModern.glb", "xyz"),
     "item_cheese": ("kenney/food/cheese.glb", "xyz"),
     "item_cookie": ("kenney/food/cookie-chocolate.glb", "xyz"),
+    # Milo: Quaternius' animated Rat (CC0, clips Idle/Walk/Run/Jump/...), turned to face -Z, scaled by
+    # its length; origin under the body (not the middle of body + tail).
+    "milo": ("quaternius/Rat.glb", "z", 180, -0.45),
 }
 
 # Things that are not level objects (mission pickups), with the size they should have in the game.
-EXTRA = ["BOX item_cheese 0.11 0.04 0.11 0", "BOX item_cookie 0.09 0.03 0.09 0"]
+EXTRA = ["BOX milo 0.06 0.08 0.23 0", "BOX item_cheese 0.11 0.04 0.11 0", "BOX item_cookie 0.09 0.03 0.09 0"]
 
 
 def read_glb(path):
@@ -138,7 +141,9 @@ def main():
         sx, sy, sz, yaw = map(float, parts[2:])
         if abs(math.sin(yaw)) > 0.7:
             sx, sz = sz, sx
-        file, fit, *turn = MAP[name]
+        file, fit, *opt = MAP[name]
+        turn = opt[:1]
+        pivot_z = opt[1] if len(opt) > 1 else None
         j, rest = (read_gltf if file.endswith(".gltf") else read_glb)(f"{src}/{file}")
         if turn:  # turn the model about Y first (degrees), e.g. a table modelled along Z
             scene = j["scenes"][j.get("scene", 0)]
@@ -150,7 +155,9 @@ def main():
         k = [sx / size[0], sy / size[1], sz / size[2]]
         if fit == "xz":
             k[1] = (k[0] + k[2]) * 0.5
-        c = [(lo[0] + hi[0]) * 0.5, lo[1], (lo[2] + hi[2]) * 0.5]
+        if fit == "z":
+            k = [k[2]] * 3
+        c = [(lo[0] + hi[0]) * 0.5, lo[1], (lo[2] + hi[2]) * 0.5 if pivot_z is None else pivot_z]
         scene = j["scenes"][j.get("scene", 0)]
         j["nodes"].append({"name": f"fit_{name}", "scale": k, "translation": [-c[i] * k[i] for i in range(3)], "children": scene["nodes"]})
         scene["nodes"] = [len(j["nodes"]) - 1]

@@ -1,7 +1,8 @@
 //! Milo's built-in model: brown-grey fur, cream belly, pink ears, paws, nose and tail, glossy eyes with
 //! highlights, whiskers. Made of scaled spheres and cylinders under a `MiloRig` so the animation can bend
 //! and squash it without touching the collision transform. If `assets/models/milo.glb` exists it is shown
-//! instead (origin at the feet, facing -Z, 12 cm long); the procedural animation then moves it as a whole.
+//! instead (origin at the feet, facing -Z, about 23 cm nose to tail tip); the procedural animation then moves it
+//! as a whole, and its Idle/Walk/Run/Jump clips play if it has them (`clips.rs`).
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -59,7 +60,7 @@ pub fn build(commands: &mut Commands, milo: Entity, meshes: &mut Assets<Mesh>, m
     commands.queue(move |world: &mut World| {
         let Some(root) = world.get_resource::<AssetRoot>().map(|r| r.0.clone()) else { return };
         if let Some(file) = model_file(&root, "milo") {
-            let handle = world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(file));
+            let handle = world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(file.clone()));
             // Hide the built-in parts.
             let kids: Vec<Entity> = world.get::<Children>(rig).map(|c| c.iter().collect()).unwrap_or_default();
             for k in kids {
@@ -68,6 +69,9 @@ pub fn build(commands: &mut Commands, milo: Entity, meshes: &mut Assets<Mesh>, m
                 }
             }
             world.spawn((WorldAssetRoot(handle), Transform::default(), ChildOf(rig)));
+            // Its animation clips, if any (see `clips`).
+            let gltf = world.resource::<AssetServer>().load(file);
+            world.insert_resource(super::clips::MiloGltf(gltf));
         }
     });
 
