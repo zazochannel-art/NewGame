@@ -127,6 +127,8 @@ pub enum HideKind {
     Box,
     Behind,
     UnderBed,
+    /// Milo's own nest just inside the mouse hole: the safe spot.
+    Nest,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -222,6 +224,8 @@ impl Level {
         );
         l.wall_z(-8.0, -6.0, 6.0, &[]);
         l.wall_z(8.0, -6.0, 6.0, &[]);
+        // Milo's nest of straw and paper just inside the hole (drawn by the missions); hiding there is safe.
+        l.hides.push(HideSpot { area: Aabb::block(NEST.x, NEST.y, 0.5, 0.42, 0.0, 0.3), kind: HideKind::Nest });
         // Inner walls with doorways (2.1 m high, wall above them).
         l.wall_z(0.0, -6.0, 6.0, &[(-3.6, -2.4), (2.4, 3.6)]);
         l.wall_x(0.0, -8.0, 0.0, &[(-4.6, -3.4)]);
@@ -558,6 +562,7 @@ mod tests {
         assert_eq!(level.hide_at(Vec3::new(-4.0, 0.0, -3.0)), Some(HideKind::UnderFurniture));
         assert_eq!(level.hide_at(Vec3::new(-7.2, 0.0, 3.3)), Some(HideKind::UnderBed));
         assert_eq!(level.hide_at(Vec3::new(-7.4, 0.0, -1.0)), Some(HideKind::Box));
+        assert_eq!(level.hide_at(Vec3::new(NEST.x, 0.0, NEST.y)), Some(HideKind::Nest));
         assert_eq!(level.hide_at(Vec3::new(2.0, 0.0, 0.0)), None);
         assert!(level.wall_between(Vec3::new(-4.0, 1.0, -1.0), Vec3::new(4.0, 1.0, -1.0)));
         assert!(!level.wall_between(Vec3::new(2.0, 1.0, 0.0), Vec3::new(5.0, 1.0, 2.0)));

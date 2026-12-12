@@ -37,6 +37,7 @@ pub struct Focus(pub Option<Entity>);
 #[derive(Message)]
 pub struct PickedUp {
     pub entity: Entity,
+    pub item: ItemKind,
 }
 
 /// Interaction runs after movement, before missions.
@@ -153,7 +154,7 @@ fn interact(
             commands.entity(e).despawn();
         }
         toast.show(format!("+{} {}", p.count - left, p.item.name()));
-        picked.write(PickedUp { entity: e });
+        picked.write(PickedUp { entity: e, item: p.item });
     } else if carried_tf.contains(e) {
         carrying.0 = Some(e);
     }

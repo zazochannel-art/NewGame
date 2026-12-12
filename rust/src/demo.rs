@@ -2,13 +2,16 @@
 //! sets up a scene, waits for the frame to settle, saves a screenshot and quits.
 //! Scenes: `garden` (start, facing the hole), `kitchen` (on the table by the cheese, owner chasing),
 //! `kitchen_wide` (the whole kitchen), `milo` (close-up of Milo), `living` (wide view of the living room),
-//! `run` (holds W from the garden: walks through the hole). `LI_QUALITY` picks the graphics preset.
+//! `run` (holds W from the garden: walks through the hole), `home` (mission "A New Home" under way, objectives
+//! on screen), `home_done` (Milo carries the cheese into the nest and the mission ends: result banner). `LI_QUALITY` picks the graphics preset.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 
 use crate::ai::Owner;
 use crate::camera::CameraRig;
+use crate::interaction::Carrying;
+use crate::missions::{Loot, NewHome, new_home::Step};
 use crate::player::{Milo, PlayerSystems};
 
 pub struct DemoPlugin;
@@ -42,6 +45,9 @@ fn run_shot(
     mut mouse: Single<&mut Transform, (With<Milo>, Without<Owner>)>,
     mut owner: Single<(&mut Owner, &mut Transform), Without<Milo>>,
     mut exit: MessageWriter<AppExit>,
+    mut home: ResMut<NewHome>,
+    mut carrying: ResMut<Carrying>,
+    loot: Query<(Entity, &Loot)>,
 ) {
     shot.frame += 1;
     if shot.frame == 2 {
@@ -79,6 +85,25 @@ fn run_shot(
                 // On the kitchen table by the cheese: E takes it in the mouth, then walk.
                 mouse.translation = Vec3::new(-4.2, 0.78, -2.98);
                 *cam = CameraRig::new(2.6, 0.35, 0.7);
+            }
+            "home" => {
+                // In the kitchen, by the open cabinet: one place explored, one food found.
+                mouse.translation = Vec3::new(-5.6, 0.0, -4.6);
+                home.step = Step::Explore;
+                home.explored[0] = true;
+                home.food = 1;
+                home.time = 74.0;
+                let (o, tf) = &mut *owner;
+                tf.translation = Vec3::new(-5.8, 0.0, 3.0); // reading in the bedroom, out of sight
+                o.yaw = 0.0;
+                *cam = CameraRig::new(0.7, 0.4, 1.4);
+            }
+            "home_done" => {
+                // Everything done but the last step: Milo walks into the nest with the cheese in his mouth.
+                mouse.translation = Vec3::new(3.0, 0.0, 4.9);
+                *home = NewHome { step: Step::ReturnHome, explored: [true; 3], food: 4, chases: 1, time: 141.0 };
+                carrying.0 = loot.iter().find(|(_, l)| l.kind == crate::missions::Kind::Cheese).map(|(e, _)| e);
+                *cam = CameraRig::new(3.3, 0.45, 1.3);
             }
             "living" => {
                 mouse.translation = Vec3::new(3.0, 0.0, 4.6);
@@ -118,6 +143,13 @@ fn run_shot(
                 keys.release(KeyCode::KeyD);
             }
         }
+        "home_done" => {
+            if (4..40).contains(&shot.frame) {
+                keys.press(KeyCode::KeyW);
+            } else if shot.frame == 40 {
+                keys.release(KeyCode::KeyW);
+            }
+        }
         _ => {}
     }
     if shot.scene == "run" && shot.frame > 2 {
@@ -129,6 +161,7 @@ fn run_shot(
     let at = match shot.scene.as_str() {
         "run" => 240,
         "kitchen" => 25,
+        "home_done" => 22,
         "items" | "carry" | "hide" => 70,
         _ => 90,
     };

@@ -15,6 +15,7 @@ pub fn hide_name(kind: HideKind) -> &'static str {
         HideKind::Box => "în cutie",
         HideKind::Behind => "în spatele unui obiect",
         HideKind::UnderBed => "sub pat",
+        HideKind::Nest => "în cuib",
     }
 }
 
