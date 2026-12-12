@@ -1,0 +1,2 @@
+Models in this folder are from Kenney (https://kenney.nl): Furniture Kit and Food Kit.
+License: Creative Commons Zero (CC0), public domain. Fitted to the game by tools/bake_models.py.

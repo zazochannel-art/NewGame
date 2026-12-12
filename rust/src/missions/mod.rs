@@ -171,6 +171,8 @@ fn spawn_loot(
     mut commands: Commands,
     mut game: ResMut<Game>,
     items: Res<ItemAssets>,
+    assets: Res<AssetServer>,
+    root: Res<crate::world::AssetRoot>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -184,10 +186,18 @@ fn spawn_loot(
         })
     };
     // Big quest things, carried in the mouth. Their origin is at the bottom so they sit on surfaces.
+    // `assets/models/item_<model>.glb` (bottom-centre origin, metres) replaces the built-in shape.
     let mut big = |kind: Kind, name: &'static str, weight: f32, home: Vec3, mesh: Mesh, m: Handle<StandardMaterial>, h: f32| {
-        commands
-            .spawn((Loot { kind, home, delivered: false, name, weight }, Carryable { name, weight }, Transform::from_translation(home), Visibility::Visible))
-            .with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m), Transform::from_xyz(0.0, h * 0.5, 0.0)));
+        let model = match kind {
+            Kind::Cheese => "item_cheese",
+            Kind::Cookie => "item_cookie",
+            Kind::Key => "item_key",
+        };
+        let mut e = commands.spawn((Loot { kind, home, delivered: false, name, weight }, Carryable { name, weight }, Transform::from_translation(home), Visibility::Visible));
+        match crate::world::objects::model_file(&root.0, model) {
+            Some(file) => e.with_child((WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(file))), Transform::default())),
+            None => e.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m), Transform::from_xyz(0.0, h * 0.5, 0.0))),
+        };
     };
     let cheese = mat(Color::srgb(1.0, 0.82, 0.2), 0.2);
     big(Kind::Cheese, "cașcavalul", 0.3, Vec3::new(-4.2, 0.78, -3.1), Cuboid::new(0.1, 0.05, 0.07).into(), cheese, 0.05);

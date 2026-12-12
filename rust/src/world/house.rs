@@ -199,6 +199,13 @@ impl Level {
         self.yaw = yaw;
     }
 
+    /// End the current object: what follows is loose decoration that no model replaces.
+    fn plain(&mut self) {
+        self.group += 1;
+        self.model = None;
+        self.yaw = 0.0;
+    }
+
     fn push(&mut self, aabb: Aabb, shape: Shape, mat: Mat) {
         let model = self.model.take();
         self.parts.push(Part { aabb, shape, mat, model, group: self.group, yaw: self.yaw });
@@ -289,7 +296,7 @@ impl Level {
     /// Decoration that makes the rooms look lived in (no collision unless noted): skirting boards, door
     /// frames, windows with curtains, paintings, a kitchen clock and splashback, wall sockets, potted plants.
     fn dress(&mut self) {
-        self.model = None;
+        self.plain();
         // Skirting boards along both faces of every full-height wall (inside faces only for outer walls).
         let walls: Vec<Aabb> = self.walls.iter().copied().filter(|w| w.min.y < 0.01 && w.max.y > 2.0).collect();
         for w in walls {
@@ -518,6 +525,7 @@ impl Level {
         // A cardboard box (inside: a hiding place, entered through a torn side).
         self.object("cardboard_box");
         self.open_box(-7.4, -1.0, 0.5, 0.4, 0.35);
+        self.plain();
         // Window on the west wall: frame + bright pane (the sun shines in through it).
         self.decor(Aabb::new(Vec3::new(-7.9, 1.0, -4.2), Vec3::new(-7.885, 2.0, -2.2)), Shape::Box, Mat::Sky);
         self.decor(Aabb::new(Vec3::new(-7.9, 0.96, -4.25), Vec3::new(-7.86, 1.0, -2.15)), Shape::Box, Mat::Enamel);
@@ -573,8 +581,9 @@ impl Level {
         self.solid(Aabb::block(1.6, -5.2, 0.9, 0.9, 0.0, 0.45), Mat::Fabric);
         self.object("coffee_table");
         self.table(4.6, -3.2, 1.2, 0.7, 0.42, Mat::DarkWood);
-        self.object("tv_stand");
+        self.object_facing("tv_stand", -std::f32::consts::FRAC_PI_2);
         self.solid(Aabb::block(7.7, 0.5, 0.4, 1.8, 0.0, 0.55), Mat::DarkWood);
+        self.object_facing("tv", -std::f32::consts::FRAC_PI_2);
         self.decor(Aabb::block(7.75, 0.5, 0.08, 1.4, 0.55, 1.35), Shape::Box, Mat::Screen);
         self.object("dining_table");
         self.table(5.5, 3.5, 1.4, 0.9, 0.74, Mat::Wood);
@@ -582,21 +591,22 @@ impl Level {
 
     fn bedroom(&mut self) {
         // Bed on legs: the mouse can get under it.
-        self.object("bed");
+        self.object_facing("bed", std::f32::consts::PI);
         self.solid(Aabb::block(-7.2, 3.3, 1.6, 2.2, 0.15, 0.5), Mat::Bed);
         for (dx, dz) in [(-0.75, -1.05), (0.75, -1.05), (-0.75, 1.05), (0.75, 1.05)] {
             self.solid(Aabb::block(-7.2 + dx, 3.3 + dz, 0.08, 0.08, 0.0, 0.15), Mat::DarkWood);
         }
         self.decor(Aabb::block(-7.2, 4.15, 1.1, 0.4, 0.5, 0.62), Shape::Ball, Mat::Pillow);
         self.hides.push(HideSpot { area: Aabb::block(-7.2, 3.3, 1.45, 2.05, 0.0, 0.15), kind: HideKind::UnderBed });
-        self.object("nightstand");
+        self.object_facing("nightstand", std::f32::consts::PI);
         self.solid(Aabb::block(-6.1, 4.8, 0.5, 0.45, 0.0, 0.6), Mat::DarkWood);
-        self.object("toy_box");
+        self.object_facing("toy_box", std::f32::consts::PI);
         self.solid(Aabb::block(-4.0, 5.45, 0.55, 0.5, 0.0, 0.5), Mat::Fabric);
-        self.object("dresser");
+        self.object_facing("dresser", std::f32::consts::PI);
         self.solid(Aabb::block(-3.0, 5.6, 1.2, 0.6, 0.0, 1.0), Mat::Wood);
-        self.object("bookshelf");
+        self.object_facing("bookshelf", std::f32::consts::PI);
         self.solid(Aabb::block(-1.85, 5.7, 0.8, 0.4, 0.0, 1.45), Mat::DarkWood);
+        self.plain();
     }
 
     /// Highest box top under `p` (x, z) that is at or below `y + step` (the floor is 0).
@@ -742,6 +752,26 @@ mod tests {
         let mut pos = Vec3::new(-7.4, 0.0, -1.6);
         move_body(&level, &mut pos, Vec3::new(0.0, 0.0, 2.0), 0.08, 0.12, 0.05);
         assert!(pos.z < -1.2, "went through the box wall: {pos}");
+    }
+
+    /// Prints each model-replaceable object's box and turn, for the model baker (tools/bake_models.py).
+    #[test]
+    #[ignore]
+    fn dump_model_boxes() {
+        let level = Level::build();
+        let mut seen = std::collections::HashSet::new();
+        for p in &level.parts {
+            let Some(name) = p.model else { continue };
+            if !seen.insert(name) {
+                continue;
+            }
+            let mut b = p.aabb;
+            for q in level.parts.iter().filter(|q| q.group == p.group) {
+                b = Aabb::new(b.min.min(q.aabb.min), b.max.max(q.aabb.max));
+            }
+            let s = b.size();
+            println!("BOX {name} {:.3} {:.3} {:.3} {:.4}", s.x, s.y, s.z, p.yaw);
+        }
     }
 
     #[test]

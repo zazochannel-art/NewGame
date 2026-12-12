@@ -121,6 +121,19 @@ fn run_shot(
                 commands.insert_resource(crate::ui::Paused(true));
                 *cam = CameraRig::new(0.25, 0.3, 2.0);
             }
+            // Furniture views (for checking models): the sofa wall, the TV wall, the bedroom.
+            "sofa" => {
+                mouse.translation = Vec3::new(4.6, 0.0, -1.2);
+                *cam = CameraRig::new(0.0, 0.35, 2.2);
+            }
+            "tv" => {
+                mouse.translation = Vec3::new(4.8, 0.0, 0.6);
+                *cam = CameraRig::new(-1.57, 0.35, 2.2);
+            }
+            "bedroom" => {
+                mouse.translation = Vec3::new(-3.2, 0.0, 2.2);
+                *cam = CameraRig::new(1.75, 0.4, 2.2);
+            }
             "living" => {
                 mouse.translation = Vec3::new(3.0, 0.0, 4.6);
                 *cam = CameraRig::new(0.2, 0.75, 7.0);

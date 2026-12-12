@@ -41,4 +41,11 @@ F10 graphics quality · F1 hide help.
 Object names that can be replaced by GLB files: `kitchen_counter`, `wall_cabinets`, `fridge`, `kitchen_table`,
 `chair`, `rug`, `table_food`, `bin`, `cardboard_box`, `sofa`, `armchair`, `coffee_table`, `tv_stand`,
 `dining_table`, `bed`, `nightstand`, `toy_box`, `dresser`, `bookshelf`, and `milo` for the mouse. Origin at
-the bottom centre of the object, metres, Y up. Collision stays the built-in boxes.
+the bottom centre of the object, metres, Y up. Collision stays the built-in boxes. Also `tv`, and
+`item_cheese`, `item_cookie`, `item_key` for the mission pickups.
+
+The furniture and the cheese/cookie in `assets/models/` are Kenney's Furniture Kit and Food Kit (CC0).
+`tools/bake_models.py` fits them to the game's boxes (scale + bottom-centre origin); to redo it:
+`cargo test dump_model_boxes -- --ignored --nocapture | grep ^BOX | python3 tools/bake_models.py <kenney 3d dir> assets/models`
+(the Kenney library is mirrored at github.com/shorepine/kenney, folders 3d/furniture and 3d/food).
+Delete a GLB to get the built-in shape back.
