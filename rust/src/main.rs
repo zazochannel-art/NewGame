@@ -11,6 +11,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod ai;
+mod audio;
 mod camera;
 mod demo;
 mod interaction;
@@ -56,6 +57,7 @@ fn main() {
             camera::CameraPlugin,
             ai::OwnerPlugin,
             missions::GamePlugin,
+            audio::SoundPlugin,
             demo::DemoPlugin,
         ))
         .run();

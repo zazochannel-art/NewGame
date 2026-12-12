@@ -13,7 +13,7 @@ camera, sight, settings, meshes).
 
 ## Controls
 WASD move · Mouse look (click to grab) · Space jump (hold for higher) · Left Shift sprint (noisy) ·
-Left Ctrl walk · C crouch (quiet) · Q hide in a hiding spot · run into a tablecloth/towel/cable to climb it (W/S, Space jumps off, C lets go) · E pick up / carry / drop · Tab inventory (1-8 select, F eat, X drop) · Wheel camera zoom · Esc pause + settings ·
+Left Ctrl walk · C crouch (quiet) · Q hide in a hiding spot · run into a tablecloth/towel/cable to climb it (W/S, Space jumps off, C lets go) · E pick up / carry / drop · Tab inventory (1-8 select, F eat, X drop) · Wheel camera zoom · Esc pause + settings (also volume -/+ and music M) ·
 F10 graphics quality · F1 hide help.
 
 ## Code
@@ -28,6 +28,7 @@ F10 graphics quality · F1 hide help.
 | `ai/` | the homeowner: `body.rs` jointed body from rounded primitives (glasses, moustache, sweater, jeans, slippers, broom) with procedural walk/run/search/work/swat animation (`assets/models/owner.glb` replaces it), `family.rs` routine + states Idle/Walking/Routine/Suspicious/Investigating/Searching/Chasing/Returning, `perception.rs` sight and hearing (rough guesses only), `navigation.rs` doorways and steering |
 | `stealth/` | `noise.rs` noise events muffled by walls, `detection.rs` visibility + on-screen indicator, `hiding.rs` Q in hiding spots |
 | `missions/` | `new_home.rs` first mission "A New Home" (enter, explore 3 kitchen spots, find 3 food, take the cheese, bring it to the nest; stars for no chase and under 5 min), then crumbs, cookie, key; loot, traps, the nest (safe spot), HUD |
+| `audio/` | `synth.rs` generates every sound at start-up (WAV in memory, no files): Milo's steps, landing, climbing rustle, the owner's steps/voice/broom (quieter with distance and walls), trap, pickup, eating, caught, mission done, fridge hum + clock, calm and chase music that crossfade. `LI_SOUND_DIR=out cargo test dump_sounds -- --ignored` writes them as .wav |
 | `settings.rs` | quality Low/Medium/High/Ultra (Ultra: SSAO + TAA + bloom), `settings.cfg` |
 | `ui/` | font, pause menu, prompt and toast messages |
 | `items.rs` | item kinds (food, wood, fabric, household), their models and where they lie |

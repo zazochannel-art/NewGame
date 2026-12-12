@@ -15,6 +15,7 @@ pub use new_home::NewHome;
 use new_home::{Observed, Step};
 
 use crate::ai::OwnerState;
+use crate::audio::{PlaySfx, Sfx};
 use crate::items::Category;
 use crate::world::house::{GARDEN_START, NEST, Room, room_at};
 use crate::ai::{Owner, OwnerSystems};
@@ -303,6 +304,7 @@ fn count_crumbs(mut picked: MessageReader<PickedUp>, mut game: ResMut<Game>) {
 fn traps(
     time: Res<Time>,
     mut caught: MessageWriter<Caught>,
+    mut sfx: MessageWriter<PlaySfx>,
     mouse: Single<(&Milo, &Transform)>,
     mut traps: Query<(&mut Trap, &Transform, &Children)>,
     mut bars: Query<&mut Transform, (Without<Trap>, Without<Milo>)>,
@@ -326,6 +328,7 @@ fn traps(
         {
             trap.cooldown = 4.0;
             caught.write(Caught);
+            sfx.write(PlaySfx(Sfx::Snap, 1.0));
             game.show("CLAC! O capcană!", 2.0);
         }
     }

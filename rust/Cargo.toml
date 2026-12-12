@@ -7,7 +7,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
-bevy = "0.20.1"
+bevy = { version = "0.20.1", features = ["wav"] }
 
 # Fast enough to play in debug builds: optimise the engine, keep our code quick to compile.
 [profile.dev]

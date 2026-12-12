@@ -61,11 +61,14 @@ pub struct Settings {
     pub camera_distance: f32,
     pub camera_height: f32,
     pub fov_degrees: f32,
+    /// Master volume 0..1 and music on/off.
+    pub volume: f32,
+    pub music: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { quality: Quality::High, sensitivity: 1.0, invert_y: false, camera_distance: 1.4, camera_height: 0.12, fov_degrees: 70.0 }
+        Self { quality: Quality::High, sensitivity: 1.0, invert_y: false, camera_distance: 1.4, camera_height: 0.12, fov_degrees: 70.0, volume: 0.8, music: true }
     }
 }
 
@@ -83,6 +86,8 @@ impl Settings {
                 "camera_distance" => s.camera_distance = num.unwrap_or(s.camera_distance).clamp(0.5, 6.0),
                 "camera_height" => s.camera_height = num.unwrap_or(s.camera_height).clamp(0.0, 1.0),
                 "fov" => s.fov_degrees = num.unwrap_or(s.fov_degrees).clamp(40.0, 110.0),
+                "volume" => s.volume = num.unwrap_or(s.volume).clamp(0.0, 1.0),
+                "music" => s.music = !(v == "false" || v == "0"),
                 _ => {}
             }
         }
@@ -90,13 +95,15 @@ impl Settings {
     }
     pub fn to_text(&self) -> String {
         format!(
-            "# MOUSE: Life in the House settings\nquality = {}\nsensitivity = {:.2}\ninvert_y = {}\ncamera_distance = {:.2}\ncamera_height = {:.2}\nfov = {:.0}\n",
+            "# MOUSE: Life in the House settings\nquality = {}\nsensitivity = {:.2}\ninvert_y = {}\ncamera_distance = {:.2}\ncamera_height = {:.2}\nfov = {:.0}\nvolume = {:.2}\nmusic = {}\n",
             self.quality.name().to_ascii_lowercase(),
             self.sensitivity,
             self.invert_y,
             self.camera_distance,
             self.camera_height,
-            self.fov_degrees
+            self.fov_degrees,
+            self.volume,
+            self.music
         )
     }
 }
@@ -194,7 +201,7 @@ mod tests {
 
     #[test]
     fn settings_round_trip_and_bad_values() {
-        let s = Settings { quality: Quality::Ultra, sensitivity: 1.5, invert_y: true, camera_distance: 2.0, camera_height: 0.2, fov_degrees: 80.0 };
+        let s = Settings { quality: Quality::Ultra, sensitivity: 1.5, invert_y: true, camera_distance: 2.0, camera_height: 0.2, fov_degrees: 80.0, volume: 0.35, music: false };
         assert_eq!(Settings::parse(&s.to_text()), s);
         let bad = Settings::parse("quality = potato\nsensitivity = NaN\nfov = 500\njunk line");
         assert_eq!(bad.quality, Quality::High);

@@ -153,7 +153,7 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, mut paused: ResMut<Paused>, mut time:
     }
 }
 
-/// While paused: ←/→ sensitivity, ↑/↓ camera distance, I invert Y (F10 quality works anywhere).
+/// While paused: ←/→ sensitivity, ↑/↓ camera distance, I invert Y, -/+ volume, M music (F10 quality works anywhere).
 fn menu_keys(keys: Res<ButtonInput<KeyCode>>, paused: Res<Paused>, mut settings: ResMut<Settings>) {
     if !paused.0 {
         return;
@@ -174,6 +174,15 @@ fn menu_keys(keys: Res<ButtonInput<KeyCode>>, paused: Res<Paused>, mut settings:
     if keys.just_pressed(KeyCode::KeyI) {
         s.invert_y = !s.invert_y;
     }
+    if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd) {
+        s.volume = ((s.volume * 10.0).round() + 1.0).min(10.0) / 10.0;
+    }
+    if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract) {
+        s.volume = ((s.volume * 10.0).round() - 1.0).max(0.0) / 10.0;
+    }
+    if keys.just_pressed(KeyCode::KeyM) {
+        s.music = !s.music;
+    }
     if s != *settings {
         *settings = s;
         crate::settings::save(&settings);
@@ -192,10 +201,12 @@ fn show_menu(
         rig.distance = settings.camera_distance;
     }
     text.0 = format!(
-        "Grafică: {} (F10)   Sensibilitate: {:.1} (←/→)   Distanță cameră: {:.1} m (↑/↓)   Inversare Y: {} (I)",
+        "Grafică: {} (F10)   Sensibilitate: {:.1} (←/→)   Distanță cameră: {:.1} m (↑/↓)   Inversare Y: {} (I)\nVolum: {:.0}% (-/+)   Muzică: {} (M)",
         settings.quality.name(),
         settings.sensitivity,
         settings.camera_distance,
-        if settings.invert_y { "da" } else { "nu" }
+        if settings.invert_y { "da" } else { "nu" },
+        settings.volume * 100.0,
+        if settings.music { "da" } else { "nu" }
     );
 }
