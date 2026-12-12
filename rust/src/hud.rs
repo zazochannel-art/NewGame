@@ -17,11 +17,16 @@ struct ToastText;
 struct HelpText;
 
 const HELP: &str = "LOST ISLAND – Valea fermei (Rust)\n\
+M: începe misiunea   Backspace: renunță la misiune\n\
 Click: prinde mouse-ul   Esc: eliberează\n\
-W A S D: mers / condus   Shift: alergi   Spațiu: sari / frână de mână\n\
+W A S D: mers / condus   Shift: alergi / TURBO   Spațiu: sari / frână de mână\n\
 E: urcă/coboară, descarcă și vinde la siloz, alimentează la pompă\n\
 T: schimbă unealta (plug, semănătoare, combină)   Q: coboară/ridică unealta\n\
 Rotița: zoom   F1: ascunde ajutorul   F8 (ținut): timp x20   F9: coace tot grâul";
+
+/// The game's font, for other UI (missions).
+#[derive(Resource)]
+pub struct UiFont(pub Handle<Font>);
 
 pub struct HudPlugin;
 
@@ -47,6 +52,7 @@ fn spawn_hud(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     let fira = fonts.add(Font::from_bytes(
         include_bytes!("../assets/fonts/FiraSans-Medium.ttf").to_vec(),
     ));
+    commands.insert_resource(UiFont(fira.clone()));
     let font = |size: f32| TextFont {
         font: fira.clone().into(),
         font_size: FontSize::Px(size),
@@ -73,7 +79,7 @@ fn spawn_hud(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
         TextColor(Color::srgb(0.95, 0.95, 0.85)),
         Node {
             position_type: PositionType::Absolute,
-            top: px(12),
+            top: px(100),
             right: px(12),
             padding: UiRect::all(px(8)),
             ..default()
@@ -142,8 +148,9 @@ fn update_hud(
     );
     if driving.0 {
         s += &format!(
-            "\nTractor: {:.0} km/h\nUnealtă: {} ({})\nBuncăr: {} / {} kg\nMotorină: {:.0} / {:.0} L{}\n",
+            "\nTractor: {:.0} km/h{}\nUnealtă: {} ({})\nBuncăr: {} / {} kg\nMotorină: {:.0} / {:.0} L{}\n",
             tractor.speed.abs() * 3.6,
+            if tractor.turbo { "  TURBO!" } else { "" },
             tractor.tool.name(),
             if tractor.lowered {
                 "coborâtă"

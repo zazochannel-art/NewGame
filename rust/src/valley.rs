@@ -91,6 +91,11 @@ fn ring_road_radius(angle: f32) -> f32 {
             + 0.04 * (5.0 * angle + HILL_OFFSET.y).sin())
 }
 
+/// A point on the middle of the ring road (missions put checkpoints there).
+pub fn ring_road_point(angle: f32) -> Vec2 {
+    Vec2::new(angle.cos(), angle.sin()) * ring_road_radius(angle)
+}
+
 /// 1 on the dirt road, fading to 0 a few metres off it.
 pub fn road_weight(p: Vec2) -> f32 {
     let angle = p.y.atan2(p.x);

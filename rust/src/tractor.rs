@@ -13,6 +13,7 @@ use crate::valley::{RADIUS, Terrain};
 pub const BIN_CAPACITY_KG: u32 = 2000;
 pub const FUEL_CAPACITY: f32 = 60.0;
 const ROAD_MAX_SPEED: f32 = 32.0 / 3.6;
+const TURBO_MAX_SPEED: f32 = 48.0 / 3.6;
 const WORKING_MAX_SPEED: f32 = 14.0 / 3.6;
 const LIMP_MAX_SPEED: f32 = 1.5;
 const REVERSE_MAX_SPEED: f32 = 3.0;
@@ -34,6 +35,8 @@ pub struct Tractor {
     pub bin_kg: u32,
     pub fuel: f32,
     pub wheel_turn: f32,
+    /// Shift held while driving: arcade boost (faster, thirstier).
+    pub turbo: bool,
 }
 
 #[derive(Component)]
@@ -49,12 +52,20 @@ struct Implement;
 #[derive(Component)]
 struct ToolModel(Tool);
 
+/// The tractor's per-frame systems (missions run after them).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TractorSystems;
+
 pub struct TractorPlugin;
 
 impl Plugin for TractorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_tractor)
-            .add_systems(Update, (drive, work_the_ground, animate_parts).chain());
+        app.add_systems(Startup, spawn_tractor).add_systems(
+            Update,
+            (drive, work_the_ground, animate_parts)
+                .chain()
+                .in_set(TractorSystems),
+        );
     }
 }
 
@@ -101,6 +112,7 @@ fn spawn_tractor(
             bin_kg: 0,
             fuel: FUEL_CAPACITY,
             wheel_turn: 0.0,
+            turbo: false,
         },
         Transform::from_xyz(start.x, y, start.y).with_rotation(Quat::from_rotation_y(yaw)),
         Visibility::Visible,
@@ -302,6 +314,7 @@ fn drive(
             steer_input -= 1.0;
         }
         handbrake = keys.pressed(KeyCode::Space);
+        t.turbo = keys.pressed(KeyCode::ShiftLeft) && throttle > 0.0 && !t.lowered && t.fuel > 0.0;
         if keys.just_pressed(KeyCode::KeyT) {
             t.tool = t.tool.next();
             toast.show(format!("Unealtă: {}", t.tool.name()));
@@ -328,6 +341,8 @@ fn drive(
         LIMP_MAX_SPEED
     } else if t.lowered {
         WORKING_MAX_SPEED
+    } else if t.turbo {
+        TURBO_MAX_SPEED
     } else {
         ROAD_MAX_SPEED
     };
@@ -336,7 +351,7 @@ fn drive(
         accel = if t.speed < -0.2 {
             BRAKE_DECEL
         } else {
-            ENGINE_ACCEL * grip.min(1.0)
+            ENGINE_ACCEL * grip.min(1.0) * if t.turbo { 1.8 } else { 1.0 }
         };
     } else if throttle < 0.0 {
         accel = if t.speed > 0.2 {
@@ -372,7 +387,8 @@ fn drive(
 
     // Fuel: idle plus throttle, more with a lowered implement.
     if driving.0 {
-        t.fuel -= (0.01 + 0.06 * throttle.abs() + if t.lowered { 0.03 } else { 0.0 }) * dt;
+        let turbo = if t.turbo { 0.12 } else { 0.0 };
+        t.fuel -= (0.01 + 0.06 * throttle.abs() + turbo + if t.lowered { 0.03 } else { 0.0 }) * dt;
     }
 
     let forward = Vec3::new(-t.yaw.sin(), 0.0, -t.yaw.cos());

@@ -179,9 +179,18 @@ impl Field {
     }
 }
 
+#[derive(Clone, Copy, Default, Debug)]
+pub struct WorkStats {
+    pub plowed: u32,
+    pub sown: u32,
+    pub harvested_kg: u32,
+}
+
 #[derive(Resource)]
 pub struct Farm {
     pub fields: Vec<Field>,
+    /// Running totals of work done (missions and combos count from these).
+    pub stats: WorkStats,
     /// Cells whose look must be rebuilt: (field, cell).
     pub dirty: Vec<(usize, usize)>,
     pub growth_timer: f32,
@@ -195,6 +204,7 @@ impl Farm {
             .collect();
         Self {
             fields,
+            stats: WorkStats::default(),
             dirty: Vec::new(),
             growth_timer: 0.0,
         }
@@ -219,7 +229,20 @@ impl Farm {
         let ci = self.fields[fi].cell_index(p)?;
         let worked = self.fields[fi].cells[ci].apply(tool)?;
         self.dirty.push((fi, ci));
+        match worked {
+            Worked::Harvested(kg) => self.stats.harvested_kg += kg,
+            Worked::Changed if tool == Tool::Plough => self.stats.plowed += 1,
+            Worked::Changed => self.stats.sown += 1,
+        }
         Some(worked)
+    }
+
+    /// Mission setup: put a whole field into one state.
+    pub fn set_field(&mut self, field: usize, state: CellState, progress: f32) {
+        for (ci, cell) in self.fields[field].cells.iter_mut().enumerate() {
+            *cell = Cell { state, progress };
+            self.dirty.push((field, ci));
+        }
     }
 
     pub fn grow_all(&mut self, seconds: f32) {
@@ -266,6 +289,8 @@ pub struct Economy {
     /// Can dip below zero: seed is given on credit when the farm is broke.
     pub coins: i64,
     pub silo_kg: u32,
+    /// All grain ever unloaded into the silo (delivery missions count from it).
+    pub delivered_kg: u32,
     pub total_hours: f64,
 }
 
@@ -274,6 +299,7 @@ impl Default for Economy {
         Self {
             coins: 150,
             silo_kg: 0,
+            delivered_kg: 0,
             total_hours: 7.0,
         }
     }
@@ -577,6 +603,7 @@ mod tests {
         let mut e = Economy {
             coins: -5,
             silo_kg: 1000,
+            delivered_kg: 0,
             total_hours: 0.0,
         };
         let value = e.grain_value(1000);

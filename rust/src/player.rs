@@ -351,6 +351,7 @@ fn interact(
             rig.distance = 11.0;
         }
         Some(Action::Unload) => {
+            economy.delivered_kg += tractor.bin_kg;
             economy.silo_kg += tractor.bin_kg;
             toast.show(format!(
                 "Ai descărcat {} kg. În siloz: {} kg",

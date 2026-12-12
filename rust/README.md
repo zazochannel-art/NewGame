@@ -34,6 +34,14 @@ Teste (logica fermei, piața, terenul): `cargo test`.
 | F8 (ținut) | timpul merge de 20 ori mai repede |
 | F9 | tot grâul semănat se coace imediat (ca `LIRipenFields` din UE) |
 
+## Misiuni (arcadă)
+
+M pornește următoarea misiune, Backspace renunță. Fiecare are 3-2-1-START, cronometru și 1-3 stele după timp,
+monede ca recompensă și puncte. 7 misiuni: Prima brazdă (ară 25 petice), Cursa pe buclă (8 porți),
+Semănat rapid, Vânătoarea de monede, Recolta (400 kg), Livrare la siloz (600 kg), Sprint invers.
+Tot timpul: Shift în tractor = TURBO (48 km/h, consumă mai mult), combo pentru petice lucrate unul după altul,
+săgeata portocalie arată ținta.
+
 ## Ce e portat
 
 - **Valea**: munți de jur împrejur, fundul văii ondulat, curtea fermei plată în mijloc, drumul de pământ

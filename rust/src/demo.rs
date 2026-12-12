@@ -29,7 +29,7 @@ impl Plugin for DemoPlugin {
                 scene,
                 frame: 0,
             })
-            .add_systems(Update, run_shot);
+            .add_systems(Update, run_shot.before(crate::tractor::TractorSystems));
         }
     }
 }
@@ -43,6 +43,7 @@ fn run_shot(
     terrain: Res<Terrain>,
     mut tractor: Single<(&mut Tractor, &mut Transform)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut missions: ResMut<crate::missions::Missions>,
     mut exit: MessageWriter<AppExit>,
 ) {
     shot.frame += 1;
@@ -101,6 +102,11 @@ fn run_shot(
                     distance: 16.0,
                 };
             }
+            m if m.starts_with("mission") => {
+                // mission0 .. mission6: start that mission (M) and hold W.
+                missions.next = m.trim_start_matches("mission").parse().unwrap_or(0);
+                keys.press(KeyCode::KeyM);
+            }
             "drive" => {
                 driving.0 = true;
                 *rig = CameraRig {
@@ -118,6 +124,10 @@ fn run_shot(
                 };
             }
         }
+    }
+    if shot.scene.starts_with("mission") && shot.frame > 2 {
+        keys.release(KeyCode::KeyM);
+        keys.press(KeyCode::KeyW);
     }
     if shot.scene == "harvest" {
         keys.press(KeyCode::KeyW);
