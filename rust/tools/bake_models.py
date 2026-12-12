@@ -47,6 +47,16 @@ MAP = {
     "pillows": ("ph_decor/throw_pillows_01/2k/throw_pillows_01_2k.gltf", "y"),
     "tea_set": ("ph_food/tea_set_01/2k/tea_set_01_2k.gltf", "xz"),
     "vase": ("ph_decor/ceramic_vase_02/2k/ceramic_vase_02_2k.gltf", "y"),
+    "plant_a": ("ph_nature5/potted_plant_01/2k/potted_plant_01_2k.gltf", "y"),
+    "plant_b": ("ph_nature5/potted_plant_02/2k/potted_plant_02_2k.gltf", "y"),
+    "plant_c": ("ph_nature5/potted_plant_01/2k/potted_plant_01_2k.gltf", "y"),
+    "plant_small": ("ph_nature5/potted_plant_04/2k/potted_plant_04_2k.gltf", "y"),
+    "fruit_bowl": ("ph_food/wooden_bowl_01/2k/wooden_bowl_01_2k.gltf", "xz"),
+    "cutting_board": ("ph_food/wooden_cutting_board/2k/wooden_cutting_board_2k.gltf", "xz"),
+    "loaf": ("ambientcg/3DBread003.glb", "y"),
+    "jug": ("ph_food/jug_01/2k/jug_01_2k.gltf", "y"),
+    "hob_pot": ("ph_food/pot_enamel_01/2k/pot_enamel_01_2k.gltf", "y"),
+    "wall_clock": ("ph_decor/wall_clock/2k/wall_clock_2k.gltf", "y"),
     # Milo: Quaternius' platformer character (CC0) made into a mouse on two legs by
     # tools/blender_milo_biped.py (round ears, nose, whiskers, tail), clips Idle/Walk/Run/Jump; turned to
     # face -Z and scaled by its height. (The four-legged Rat version: tools/blender_milo_ultra.py, fit "z", 180, -0.45.)

@@ -371,10 +371,12 @@ impl Level {
         paint(self, Vec3::new(-0.1, 1.6, -1.2), 0.45, 0.35, Vec2::NEG_X, Mat::PaintingHills); // kitchen, by the door
         // Kitchen: tiled splashback between worktop and wall cabinets, and a clock over the door to the hall.
         self.decor(Aabb::new(Vec3::new(-7.9, 0.9, -5.9), Vec3::new(-1.6, 1.45, -5.885)), Shape::Box, Mat::Backsplash);
+        self.object_facing("wall_clock", -std::f32::consts::FRAC_PI_2); // faces -X, into the kitchen
         self.decor(Aabb::new(Vec3::new(-0.13, 1.85, -0.7), Vec3::new(-0.1, 2.15, -0.4)), Shape::Ball, Mat::DarkWood);
         self.decor(Aabb::new(Vec3::new(-0.14, 1.87, -0.68), Vec3::new(-0.12, 2.13, -0.42)), Shape::Ball, Mat::Ceramic);
         self.decor(Aabb::new(Vec3::new(-0.15, 2.0, -0.556), Vec3::new(-0.145, 2.1, -0.544)), Shape::Box, Mat::DarkSteel);
         self.decor(Aabb::new(Vec3::new(-0.15, 1.995, -0.55), Vec3::new(-0.145, 2.005, -0.47)), Shape::Box, Mat::DarkSteel);
+        self.plain();
         // Wall sockets at mouse height.
         for (x, z, nx) in [(-0.1f32, -4.5f32, -1.0f32), (7.9, 1.8, -1.0), (-7.9, 4.6, 1.0), (0.1, 4.5, 1.0), (0.1, -4.8, 1.0)] {
             let (a, b) = if nx < 0.0 { (x - 0.012, x) } else { (x, x + 0.012) };
@@ -387,7 +389,8 @@ impl Level {
             }
         }
         // Potted plants: a solid pot (Milo can jump onto its rim) and leafy tufts.
-        for (x, z, size) in [(7.55f32, -5.55f32, 1.0f32), (0.45, 5.55, 0.8), (-0.5, 5.6, 0.7), (-7.75, -4.7, 0.35)] {
+        for (x, z, size, model) in [(7.55f32, -5.55f32, 1.0f32, "plant_a"), (0.45, 5.55, 0.8, "plant_b"), (-0.5, 5.6, 0.7, "plant_c"), (-7.75, -4.7, 0.35, "plant_small")] {
+            self.object(model);
             let r = 0.17 * size.max(0.6);
             let y0 = if size < 0.5 { 0.96 } else { 0.0 };
             let h = 0.32 * size.max(0.5);
@@ -405,6 +408,7 @@ impl Level {
                 self.decor(Aabb::block(x + dx * (k % 4) as f32 * 0.4, z + dz * (k % 4) as f32 * 0.4, w, w, top - size * 0.45, top), Shape::Ball, Mat::Leaf);
             }
         }
+        self.plain();
     }
 
     /// Things hanging down that Milo can climb (a second way up besides jumping from chair to table etc.).
@@ -472,14 +476,17 @@ impl Level {
         for (dx, dz) in [(-0.15, -0.12), (0.15, -0.12), (-0.15, 0.12), (0.15, 0.12)] {
             self.decor(Aabb::block(-3.4 + dx, zc + dz, 0.18, 0.18, 0.91, 0.913), Shape::Cylinder, Mat::DarkSteel);
         }
-        // Things on the worktop: fruit bowl, bread board, a jar.
-        self.decor(Aabb::block(-4.8, zc + 0.05, 0.3, 0.3, 0.9, 0.98), Shape::Ball, Mat::Ceramic);
+        // Things on the worktop: fruit bowl, bread board with a loaf, a jug, a pot on the hob (each its own model).
+        self.prop("fruit_bowl", 0.0, Aabb::block(-4.8, zc + 0.05, 0.3, 0.3, 0.9, 0.98), Shape::Ball, Mat::Ceramic);
+        self.plain();
         for (dx, dz, m) in [(-0.06, 0.0, Mat::Apple), (0.06, 0.03, Mat::Apple), (0.0, -0.06, Mat::Orange)] {
             self.decor(Aabb::block(-4.8 + dx, zc + 0.05 + dz, 0.08, 0.08, 0.95, 1.03), Shape::Ball, m);
         }
-        self.decor(Aabb::block(-2.3, zc + 0.05, 0.4, 0.25, 0.9, 0.92), Shape::Box, Mat::Wood);
-        self.decor(Aabb::block(-2.3, zc + 0.05, 0.28, 0.13, 0.92, 1.0), Shape::Ball, Mat::Bread);
-        self.decor(Aabb::block(-7.4, wall + 0.12, 0.12, 0.12, 0.9, 1.08), Shape::Cylinder, Mat::Glass);
+        self.prop("cutting_board", 0.0, Aabb::block(-2.3, zc + 0.05, 0.4, 0.25, 0.9, 0.92), Shape::Box, Mat::Wood);
+        self.prop("loaf", 0.0, Aabb::block(-2.3, zc + 0.05, 0.28, 0.13, 0.92, 1.0), Shape::Ball, Mat::Bread);
+        self.prop("jug", 0.0, Aabb::block(-7.4, wall + 0.12, 0.12, 0.12, 0.9, 1.08), Shape::Cylinder, Mat::Glass);
+        self.prop("hob_pot", 0.0, Aabb::block(-3.25, zc - 0.1, 0.26, 0.26, 0.913, 1.12), Shape::Cylinder, Mat::DarkSteel);
+        self.plain();
 
         // Wall cabinets.
         self.object("wall_cabinets");
