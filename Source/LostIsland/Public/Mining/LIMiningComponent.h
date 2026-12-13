@@ -1,0 +1,88 @@
+// Copyright LOST ISLAND Team. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Mining/LIMineTypes.h"
+#include "LIMiningComponent.generated.h"
+
+class ALIMine;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FLIMiningNoticeSignature, const FString&, Message);
+
+/**
+ * Mining for the player: hold to dig the block under the crosshair, keep the ore in a sack,
+ * and sell it at the station. Lives on the character; the mine is found in the level.
+ *
+ * Phase 1: bare hands, one sack, money counted in lei. Not replicated yet.
+ */
+UCLASS(ClassGroup = (LostIsland), meta = (BlueprintSpawnableComponent))
+class LOSTISLAND_API ULIMiningComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	ULIMiningComponent();
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	/** Hold (true) or release (false) the dig button. */
+	UFUNCTION(BlueprintCallable, Category = "LostIsland|Mining")
+	void SetDigHeld(bool bHeld);
+
+	/** Sell everything in the sack, if the owner stands at the station. */
+	UFUNCTION(BlueprintCallable, Category = "LostIsland|Mining")
+	void SellAtStation();
+
+	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
+	float GetDigProgress() const { return DigProgress; }
+
+	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
+	float GetSackWeightKg() const;
+
+	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
+	int32 GetSackCount() const { return Sack.Num(); }
+
+	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
+	int32 GetMoney() const { return Money; }
+
+	/** Short messages for the HUD: found ore, full sack, sales. */
+	UPROPERTY(BlueprintAssignable, Category = "LostIsland|Mining")
+	FLIMiningNoticeSignature OnNotice;
+
+	/** How far the dig reaches from the camera, in cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LostIsland|Mining", meta = (ClampMin = "50.0", Units = "cm"))
+	float ReachCm = 300.f;
+
+	/** How far from the station the owner can sell, in cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LostIsland|Mining", meta = (ClampMin = "50.0", Units = "cm"))
+	float StationReachCm = 200.f;
+
+	/** Sack capacity in kilograms. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LostIsland|Mining", meta = (ClampMin = "1.0"))
+	float SackCapacityKg = 12.f;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	ALIMine* FindMine();
+	void Notice(const FString& Text);
+	void ResetDig();
+	bool CanTake(const FLIVein& Vein) const;
+	float MarketMultiplier() const;
+
+	UPROPERTY()
+	TObjectPtr<ALIMine> Mine;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LostIsland|Mining")
+	TArray<FLIVein> Sack;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LostIsland|Mining")
+	int32 Money = 0;
+
+	bool bDigHeld = false;
+	float DigProgress = 0.f;
+	FIntVector DigTarget = FIntVector(-1, -1, -1);
+};
