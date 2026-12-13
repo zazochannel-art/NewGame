@@ -8,12 +8,13 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "Mining/LIMine.h"
+#include "World/LIIslandGenerator.h"
 
 namespace
 {
 	constexpr float NoticeSeconds = 4.f;
-	/** A spawned mine floats this far above the spot (100 m), so the terrain never hides it. The player is moved onto it. */
-	constexpr float MineLiftCm = 10000.f;
+	/** The mine's top sits this far above the highest ground under it, so the terrain never hides it. */
+	constexpr float GroundClearanceCm = 10.f;
 }
 
 ULIMiningComponent::ULIMiningComponent()
@@ -49,7 +50,7 @@ void ULIMiningComponent::SpawnMineNearOwner()
 	}
 	const float HalfHeight = CharacterOwner->GetCapsuleComponent() ? CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 88.f;
 	const FVector Feet = CharacterOwner->GetActorLocation() - FVector(0.f, 0.f, HalfHeight);
-	const FVector MineFeet = Feet + FVector(0.f, 0.f, MineLiftCm);
+	const FVector MineFeet(Feet.X, Feet.Y, HighestGroundUnderMine(Feet) + GroundClearanceCm);
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -57,8 +58,50 @@ void ULIMiningComponent::SpawnMineNearOwner()
 	if (Mine)
 	{
 		CharacterOwner->TeleportTo(MineFeet + FVector(0.f, 0.f, HalfHeight), CharacterOwner->GetActorRotation());
-		Notice(TEXT("Ai fost dus la mina de sus (100 m). Ține clic stânga ca să sapi."));
+		Notice(TEXT("Mina e lângă stație, la nivelul pământului. Ține clic stânga ca să sapi."));
 	}
+}
+
+float ULIMiningComponent::HighestGroundUnderMine(const FVector& Feet) const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return Feet.Z;
+	}
+
+	// The footprint is the one ALIMine::OriginFromStartFeet puts under the player.
+	const FVector Origin = ALIMine::OriginFromStartFeet(Feet);
+	constexpr int32 Samples = 9;
+	float Highest = -BIG_NUMBER;
+	bool bFound = false;
+
+	for (int32 I = 0; I < Samples; ++I)
+	{
+		for (int32 J = 0; J < Samples; ++J)
+		{
+			const float CellX = 0.5f + I * (ALIMine::SizeX - 1) / float(Samples - 1);
+			const float CellZ = 0.5f + J * (ALIMine::SizeZ - 1) / float(Samples - 1);
+			const FVector Top(Origin.X + CellX * ALIMine::CellCm, Origin.Y + CellZ * ALIMine::CellCm, Feet.Z + 10000.0);
+			const FVector Bottom(Top.X, Top.Y, Feet.Z - 10000.0);
+
+			TArray<FHitResult> Hits;
+			FCollisionQueryParams Params;
+			Params.AddIgnoredActor(GetOwner());
+			World->LineTraceMultiByObjectType(Hits, Top, Bottom, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+			// Hits come nearest first, so the first island hit is the top of the ground. Roofs and props are skipped.
+			for (const FHitResult& Hit : Hits)
+			{
+				if (Cast<ALIIslandGenerator>(Hit.GetActor()))
+				{
+					Highest = FMath::Max(Highest, static_cast<float>(Hit.ImpactPoint.Z));
+					bFound = true;
+					break;
+				}
+			}
+		}
+	}
+	return bFound ? Highest : Feet.Z;
 }
 
 void ULIMiningComponent::Notice(const FString& Text)
