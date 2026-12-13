@@ -104,6 +104,8 @@ pub fn pose(state: OwnerState, phase: f32, moving: f32, t: f32) -> Pose {
 }
 
 struct Mats {
+    /// Cartoon ink: a black copy of each part, a little larger and drawn only at its rim (see `part`).
+    ink: Handle<StandardMaterial>,
     skin: Handle<StandardMaterial>,
     sweater: Handle<StandardMaterial>,
     cuff: Handle<StandardMaterial>,
@@ -119,8 +121,10 @@ struct Mats {
 }
 
 pub fn build(commands: &mut Commands, owner: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) {
+    let ink = materials.add(StandardMaterial { base_color: Color::BLACK, unlit: true, cull_mode: Some(bevy::render::render_resource::Face::Front), ..default() });
     let mut mat = |r: f32, g: f32, b: f32, rough: f32| materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: rough, ..default() });
     let m = Mats {
+        ink,
         skin: mat(0.87, 0.66, 0.53, 0.6),
         sweater: mat(0.72, 0.52, 0.18, 0.95),
         cuff: mat(0.6, 0.42, 0.14, 0.95),
@@ -139,49 +143,49 @@ pub fn build(commands: &mut Commands, owner: Entity, meshes: &mut Assets<Mesh>, 
 
     let hips = bone(commands, owner, Joint::Hips, Vec3::new(0.0, 0.95, 0.0));
     // Pelvis and belt.
-    part(commands, hips, &ball, &m.jeans, ellipsoid(Vec3::new(0.0, -0.02, 0.0), Vec3::new(0.19, 0.13, 0.13)));
-    part(commands, hips, &meshes.add(Cylinder::new(1.0, 1.0)), &m.belt, ellipsoid(Vec3::new(0.0, 0.07, 0.0), Vec3::new(0.185, 0.04, 0.128)));
+    part(commands, &m.ink, hips, &ball, &m.jeans, ellipsoid(Vec3::new(0.0, -0.02, 0.0), Vec3::new(0.19, 0.13, 0.13)));
+    part(commands, &m.ink, hips, &meshes.add(Cylinder::new(1.0, 1.0)), &m.belt, ellipsoid(Vec3::new(0.0, 0.07, 0.0), Vec3::new(0.185, 0.04, 0.128)));
 
     for (s, x) in SIDE_X.into_iter().enumerate() {
         let thigh = bone(commands, hips, Joint::Thigh(s), Vec3::new(x * 0.1, -0.03, 0.0));
-        part(commands, thigh, &meshes.add(Capsule3d::new(0.078, 0.3)), &m.jeans, Transform::from_xyz(0.0, -0.22, 0.0));
+        part(commands, &m.ink, thigh, &meshes.add(Capsule3d::new(0.078, 0.3)), &m.jeans, Transform::from_xyz(0.0, -0.22, 0.0));
         let shin = bone(commands, thigh, Joint::Shin(s), Vec3::new(0.0, -0.45, 0.0));
-        part(commands, shin, &meshes.add(Capsule3d::new(0.063, 0.3)), &m.jeans, Transform::from_xyz(0.0, -0.2, 0.0));
+        part(commands, &m.ink, shin, &meshes.add(Capsule3d::new(0.063, 0.3)), &m.jeans, Transform::from_xyz(0.0, -0.2, 0.0));
         // Ankle, slipper with a pompom.
-        part(commands, shin, &ball, &m.skin, ellipsoid(Vec3::new(0.0, -0.41, 0.0), Vec3::new(0.045, 0.03, 0.045)));
-        part(commands, shin, &ball, &m.slipper, ellipsoid(Vec3::new(0.0, -0.445, -0.05), Vec3::new(0.06, 0.042, 0.135)));
-        part(commands, shin, &ball, &m.white, ellipsoid(Vec3::new(0.0, -0.41, -0.15), Vec3::splat(0.025)));
+        part(commands, &m.ink, shin, &ball, &m.skin, ellipsoid(Vec3::new(0.0, -0.41, 0.0), Vec3::new(0.045, 0.03, 0.045)));
+        part(commands, &m.ink, shin, &ball, &m.slipper, ellipsoid(Vec3::new(0.0, -0.445, -0.05), Vec3::new(0.06, 0.042, 0.135)));
+        part(commands, &m.ink, shin, &ball, &m.white, ellipsoid(Vec3::new(0.0, -0.41, -0.15), Vec3::splat(0.025)));
     }
 
     let spine = bone(commands, hips, Joint::Spine, Vec3::new(0.0, 0.06, 0.0));
     // Belly and chest in a chunky sweater, ribbed hem, collar.
-    part(commands, spine, &ball, &m.sweater, ellipsoid(Vec3::new(0.0, 0.15, -0.01), Vec3::new(0.2, 0.2, 0.15)));
-    part(commands, spine, &ball, &m.sweater, ellipsoid(Vec3::new(0.0, 0.34, 0.0), Vec3::new(0.23, 0.2, 0.14)));
-    part(commands, spine, &meshes.add(Cylinder::new(1.0, 1.0)), &m.cuff, ellipsoid(Vec3::new(0.0, 0.02, 0.0), Vec3::new(0.19, 0.05, 0.135)));
-    part(commands, spine, &meshes.add(Torus::new(0.05, 0.075)), &m.cuff, Transform::from_xyz(0.0, 0.52, 0.0));
-    part(commands, spine, &meshes.add(Cylinder::new(0.05, 0.1)), &m.skin, Transform::from_xyz(0.0, 0.56, 0.0));
+    part(commands, &m.ink, spine, &ball, &m.sweater, ellipsoid(Vec3::new(0.0, 0.15, -0.01), Vec3::new(0.2, 0.2, 0.15)));
+    part(commands, &m.ink, spine, &ball, &m.sweater, ellipsoid(Vec3::new(0.0, 0.34, 0.0), Vec3::new(0.23, 0.2, 0.14)));
+    part(commands, &m.ink, spine, &meshes.add(Cylinder::new(1.0, 1.0)), &m.cuff, ellipsoid(Vec3::new(0.0, 0.02, 0.0), Vec3::new(0.19, 0.05, 0.135)));
+    part(commands, &m.ink, spine, &meshes.add(Torus::new(0.05, 0.075)), &m.cuff, Transform::from_xyz(0.0, 0.52, 0.0));
+    part(commands, &m.ink, spine, &meshes.add(Cylinder::new(0.05, 0.1)), &m.skin, Transform::from_xyz(0.0, 0.56, 0.0));
 
     let head = bone(commands, spine, Joint::Head, Vec3::new(0.0, 0.6, 0.0));
     head_parts(commands, head, meshes, &ball, &m);
 
     for (s, x) in SIDE_X.into_iter().enumerate() {
         let upper = bone(commands, spine, Joint::UpperArm(s), Vec3::new(x * 0.24, 0.47, 0.0));
-        part(commands, upper, &ball, &m.sweater, ellipsoid(Vec3::new(0.0, -0.02, 0.0), Vec3::splat(0.062)));
-        part(commands, upper, &meshes.add(Capsule3d::new(0.058, 0.2)), &m.sweater, Transform::from_xyz(0.0, -0.15, 0.0));
+        part(commands, &m.ink, upper, &ball, &m.sweater, ellipsoid(Vec3::new(0.0, -0.02, 0.0), Vec3::splat(0.062)));
+        part(commands, &m.ink, upper, &meshes.add(Capsule3d::new(0.058, 0.2)), &m.sweater, Transform::from_xyz(0.0, -0.15, 0.0));
         let fore = bone(commands, upper, Joint::Forearm(s), Vec3::new(0.0, -0.3, 0.0));
-        part(commands, fore, &meshes.add(Capsule3d::new(0.05, 0.16)), &m.sweater, Transform::from_xyz(0.0, -0.1, 0.0));
-        part(commands, fore, &meshes.add(Cylinder::new(0.054, 0.04)), &m.cuff, Transform::from_xyz(0.0, -0.2, 0.0));
+        part(commands, &m.ink, fore, &meshes.add(Capsule3d::new(0.05, 0.16)), &m.sweater, Transform::from_xyz(0.0, -0.1, 0.0));
+        part(commands, &m.ink, fore, &meshes.add(Cylinder::new(0.054, 0.04)), &m.cuff, Transform::from_xyz(0.0, -0.2, 0.0));
         // Hand: palm and a thumb.
-        part(commands, fore, &ball, &m.skin, ellipsoid(Vec3::new(0.0, -0.27, 0.0), Vec3::new(0.038, 0.055, 0.045)));
-        part(commands, fore, &ball, &m.skin, ellipsoid(Vec3::new(-x * 0.03, -0.25, -0.025), Vec3::new(0.015, 0.03, 0.015)));
+        part(commands, &m.ink, fore, &ball, &m.skin, ellipsoid(Vec3::new(0.0, -0.27, 0.0), Vec3::new(0.038, 0.055, 0.045)));
+        part(commands, &m.ink, fore, &ball, &m.skin, ellipsoid(Vec3::new(-x * 0.03, -0.25, -0.025), Vec3::new(0.015, 0.03, 0.015)));
         if s == 1 {
             // The broom, held in the right hand, pointing down and forward.
             let tilt = Quat::from_rotation_x(0.5);
             let grip = Vec3::new(0.0, -0.28, 0.0);
             let along = tilt * Vec3::NEG_Y;
-            part(commands, fore, &meshes.add(Cylinder::new(0.016, 1.3)), &m.stick, Transform::from_translation(grip + along * 0.45).with_rotation(tilt));
-            part(commands, fore, &meshes.add(Cuboid::new(0.24, 0.06, 0.06)), &m.belt, Transform::from_translation(grip + along * 1.1).with_rotation(tilt));
-            part(commands, fore, &meshes.add(Cuboid::new(0.28, 0.2, 0.05)), &m.bristle, Transform::from_translation(grip + along * 1.23).with_rotation(tilt));
+            part(commands, &m.ink, fore, &meshes.add(Cylinder::new(0.016, 1.3)), &m.stick, Transform::from_translation(grip + along * 0.45).with_rotation(tilt));
+            part(commands, &m.ink, fore, &meshes.add(Cuboid::new(0.24, 0.06, 0.06)), &m.belt, Transform::from_translation(grip + along * 1.1).with_rotation(tilt));
+            part(commands, &m.ink, fore, &meshes.add(Cuboid::new(0.28, 0.2, 0.05)), &m.bristle, Transform::from_translation(grip + along * 1.23).with_rotation(tilt));
         }
     }
 
@@ -201,37 +205,39 @@ pub fn build(commands: &mut Commands, owner: Entity, meshes: &mut Assets<Mesh>, 
 
 fn head_parts(commands: &mut Commands, head: Entity, meshes: &mut Assets<Mesh>, ball: &Handle<Mesh>, m: &Mats) {
     let ellipsoid = |at: Vec3, size: Vec3| Transform::from_translation(at).with_scale(size);
-    part(commands, head, ball, &m.skin, ellipsoid(Vec3::new(0.0, 0.11, 0.0), Vec3::new(0.095, 0.12, 0.105)));
+    part(commands, &m.ink, head, ball, &m.skin, ellipsoid(Vec3::new(0.0, 0.11, 0.0), Vec3::new(0.095, 0.12, 0.105)));
     // Jaw and cheeks, ears.
-    part(commands, head, ball, &m.skin, ellipsoid(Vec3::new(0.0, 0.05, -0.02), Vec3::new(0.08, 0.06, 0.085)));
+    part(commands, &m.ink, head, ball, &m.skin, ellipsoid(Vec3::new(0.0, 0.05, -0.02), Vec3::new(0.08, 0.06, 0.085)));
     for x in [-1.0f32, 1.0] {
-        part(commands, head, ball, &m.skin, ellipsoid(Vec3::new(x * 0.095, 0.1, 0.0), Vec3::new(0.015, 0.03, 0.022)));
+        part(commands, &m.ink, head, ball, &m.skin, ellipsoid(Vec3::new(x * 0.095, 0.1, 0.0), Vec3::new(0.015, 0.03, 0.022)));
         // Eyes: white, dark pupil, bushy grey brow.
-        part(commands, head, ball, &m.white, ellipsoid(Vec3::new(x * 0.036, 0.125, -0.088), Vec3::new(0.017, 0.015, 0.01)));
-        part(commands, head, ball, &m.dark, ellipsoid(Vec3::new(x * 0.036, 0.125, -0.097), Vec3::splat(0.007)));
-        part(commands, head, ball, &m.hair, ellipsoid(Vec3::new(x * 0.038, 0.152, -0.09), Vec3::new(0.024, 0.007, 0.01)));
+        part(commands, &m.ink, head, ball, &m.white, ellipsoid(Vec3::new(x * 0.036, 0.125, -0.088), Vec3::new(0.017, 0.015, 0.01)));
+        part(commands, &m.ink, head, ball, &m.dark, ellipsoid(Vec3::new(x * 0.036, 0.125, -0.097), Vec3::splat(0.007)));
+        part(commands, &m.ink, head, ball, &m.hair, ellipsoid(Vec3::new(x * 0.038, 0.152, -0.09), Vec3::new(0.024, 0.007, 0.01)));
     }
     // Big nose, moustache, mouth.
-    part(commands, head, ball, &m.skin, ellipsoid(Vec3::new(0.0, 0.095, -0.108), Vec3::new(0.018, 0.026, 0.022)));
-    part(commands, head, ball, &m.hair, ellipsoid(Vec3::new(0.0, 0.062, -0.098), Vec3::new(0.045, 0.012, 0.018)));
-    part(commands, head, ball, &m.lips, ellipsoid(Vec3::new(0.0, 0.042, -0.094), Vec3::new(0.022, 0.006, 0.008)));
+    part(commands, &m.ink, head, ball, &m.skin, ellipsoid(Vec3::new(0.0, 0.095, -0.108), Vec3::new(0.018, 0.026, 0.022)));
+    part(commands, &m.ink, head, ball, &m.hair, ellipsoid(Vec3::new(0.0, 0.062, -0.098), Vec3::new(0.045, 0.012, 0.018)));
+    part(commands, &m.ink, head, ball, &m.lips, ellipsoid(Vec3::new(0.0, 0.042, -0.094), Vec3::new(0.022, 0.006, 0.008)));
     // Grey hair: around the back and sides, thinning on top.
-    part(commands, head, ball, &m.hair, ellipsoid(Vec3::new(0.0, 0.13, 0.025), Vec3::new(0.1, 0.1, 0.095)));
-    part(commands, head, ball, &m.hair, ellipsoid(Vec3::new(0.0, 0.19, -0.005), Vec3::new(0.08, 0.05, 0.09)));
+    part(commands, &m.ink, head, ball, &m.hair, ellipsoid(Vec3::new(0.0, 0.13, 0.025), Vec3::new(0.1, 0.1, 0.095)));
+    part(commands, &m.ink, head, ball, &m.hair, ellipsoid(Vec3::new(0.0, 0.19, -0.005), Vec3::new(0.08, 0.05, 0.09)));
     // Round glasses.
     let rim = meshes.add(Torus::new(0.016, 0.019));
     for x in [-1.0f32, 1.0] {
-        part(commands, head, &rim, &m.dark, Transform::from_xyz(x * 0.036, 0.125, -0.103).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)));
+        part(commands, &m.ink, head, &rim, &m.dark, Transform::from_xyz(x * 0.036, 0.125, -0.103).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)));
     }
-    part(commands, head, &meshes.add(Cuboid::new(0.035, 0.004, 0.004)), &m.dark, Transform::from_xyz(0.0, 0.128, -0.104));
+    part(commands, &m.ink, head, &meshes.add(Cuboid::new(0.035, 0.004, 0.004)), &m.dark, Transform::from_xyz(0.0, 0.128, -0.104));
 }
 
 fn bone(commands: &mut Commands, parent: Entity, joint: Joint, rest: Vec3) -> Entity {
     commands.spawn((Bone { joint, rest }, Transform::from_translation(rest), Visibility::Inherited, ChildOf(parent))).id()
 }
 
-fn part(commands: &mut Commands, parent: Entity, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, tf: Transform) {
-    commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), tf, ChildOf(parent)));
+fn part(commands: &mut Commands, ink: &Handle<StandardMaterial>, parent: Entity, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, tf: Transform) {
+    let body = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), tf, ChildOf(parent))).id();
+    // The ink: the same mesh 6% larger, single-sided from the inside, so only its rim shows.
+    commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), Transform::from_scale(Vec3::splat(1.06)), ChildOf(body), bevy::light::NotShadowCaster));
 }
 
 /// Pose the skeleton every frame; blends smoothly in and out of walking.
