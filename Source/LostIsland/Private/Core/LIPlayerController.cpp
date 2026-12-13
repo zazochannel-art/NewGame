@@ -862,7 +862,11 @@ void ALIPlayerController::LIVehicleTest(int32 bQuitWhenDone, const FString& Only
 
 		if (State->Phase == 0)
 		{
+#if WITH_EDITOR
 			const bool bShadersBusy = GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0;
+#else
+			const bool bShadersBusy = false; // the shader compiler manager is editor-only
+#endif
 			if (InPhase < 3.0 || (bShadersBusy && InPhase < 300.0))
 			{
 				return;
