@@ -10,6 +10,7 @@ boxes.txt holds the lines printed by `cargo test dump_model_boxes -- --ignored -
 (in the model's own frame, so a box turned by +-90 degrees swaps x and z) and moves its bottom
 centre to the origin, which is what the game expects. Only the JSON chunk changes; meshes stay.
 """
+import os
 import json, math, struct, sys
 
 # object -> (file, fit[, turn degrees[, pivot z]]): fit "z" scales evenly by the length, "y" by the height; fit "xyz" stretches to the whole box, "xz" keeps the model's proportions in
@@ -194,7 +195,11 @@ def main():
         # Texture size by object size: 2k for furniture, less for things that fit in a hand.
         big = max(sx, sy, sz)
         max_px = None if big >= 0.6 else 1024 if big >= 0.25 else 512
-        j, rest = read_gltf(f"{src}/{file}", max_px) if file.endswith(".gltf") else read_glb(f"{src}/{file}")
+        cartoon = os.environ.get("CARTOON_DIR")  # cartoon versions from tools/blender_cartoon.py, one GLB per name
+        if cartoon:
+            j, rest = read_glb(f"{cartoon}/{name}.glb")
+        else:
+            j, rest = read_gltf(f"{src}/{file}", max_px) if file.endswith(".gltf") else read_glb(f"{src}/{file}")
         if turn:  # turn the model about Y first (degrees), e.g. a table modelled along Z
             scene = j["scenes"][j.get("scene", 0)]
             a = math.radians(turn[0]) * 0.5
@@ -218,7 +223,7 @@ def main():
         j.setdefault("asset", {})["copyright"] = author[file.split("/")[0].split("_")[0]] + ", CC0"
         write_glb(f"{out}/{name}.glb", j, rest)
         if any(img.get("uri", "").startswith("Textures/") for img in j.get("images", [])):
-            import os, shutil
+            import shutil
             os.makedirs(f"{out}/Textures", exist_ok=True)
             shutil.copy(f"{src}/{'/'.join(file.split('/')[:2])}/Textures/colormap.png", f"{out}/Textures/colormap.png")
         print(f"{name:14} <- {file:40} model {size[0]:.2f}x{size[1]:.2f}x{size[2]:.2f}  scale {k[0]:.2f},{k[1]:.2f},{k[2]:.2f}")
