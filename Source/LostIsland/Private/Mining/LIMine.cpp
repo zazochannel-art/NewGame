@@ -288,7 +288,8 @@ bool ALIMine::Raycast(const FVector& WorldStart, const FVector& WorldDir, float 
 		const FIntVector Hit(Cell[0], Cell[1], Cell[2]);
 		if (!IsInside(Hit))
 		{
-			return false;
+			// Outside the grid so far: keep walking, the ray may enter the mine later.
+			continue;
 		}
 		if (LIMining::IsSolid(Cells[IndexOf(Hit)].Rock))
 		{

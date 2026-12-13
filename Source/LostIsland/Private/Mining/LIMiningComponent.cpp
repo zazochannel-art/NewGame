@@ -129,6 +129,7 @@ void ULIMiningComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 
 	if (!bDigHeld)
 	{
+		DigStatus.Reset();
 		return;
 	}
 
@@ -137,6 +138,7 @@ void ULIMiningComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	if (!MineActor || !PC)
 	{
 		ResetDig();
+		DigStatus = TEXT("Nu există mină sau controller.");
 		return;
 	}
 
@@ -149,6 +151,7 @@ void ULIMiningComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	if (!MineActor->Raycast(ViewLocation, ViewRotation.Vector(), ReachCm, Cell, Normal))
 	{
 		ResetDig();
+		DigStatus = TEXT("Nu văd niciun bloc solid în 3 m. Privește spre pământ.");
 		return;
 	}
 
@@ -156,6 +159,7 @@ void ULIMiningComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	if (!Block)
 	{
 		ResetDig();
+		DigStatus = TEXT("Blocul e în afara minei.");
 		return;
 	}
 
@@ -163,18 +167,21 @@ void ULIMiningComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	if (Hardness < 0.f)
 	{
 		ResetDig();
+		DigStatus = TEXT("Blocul acesta nu se sapă (stație sau aer).");
 		Notice(TEXT("Asta nu se poate săpa."));
 		return;
 	}
 	if (Hardness > LIMining::HandsTier)
 	{
 		ResetDig();
+		DigStatus = TEXT("Piatra e prea tare pentru mâini.");
 		Notice(TEXT("Cu mâinile nu poți săpa piatra asta. Îți trebuie o unealtă."));
 		return;
 	}
 	if (Block->bHasVein && !CanTake(Block->Vein))
 	{
 		ResetDig();
+		DigStatus = TEXT("Sacul e plin.");
 		Notice(TEXT("Sacul e plin. Du-te la stația de vânzare."));
 		return;
 	}
@@ -185,6 +192,7 @@ void ULIMiningComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		DigProgress = 0.f;
 	}
 	DigProgress += DeltaTime / (Hardness * LIMining::SecondsPerHardness);
+	DigStatus = FString::Printf(TEXT("Sap: %d%%"), FMath::FloorToInt(FMath::Clamp(DigProgress, 0.f, 1.f) * 100.f));
 	if (DigProgress < 1.f)
 	{
 		return;

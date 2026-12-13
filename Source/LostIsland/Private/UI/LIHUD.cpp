@@ -678,6 +678,13 @@ void ALIHUD::DrawMiningHUD(const ALICharacter* Character)
 		DrawRect(StaminaColor, CenterX - 70.f, CenterY + 40.f, 140.f * FMath::Clamp(Progress, 0.f, 1.f), 10.f);
 	}
 
+	// Diagnostic: why the dig does or does not start. Shown only while the button is held.
+	const FString& DigStatus = Mining->GetDigStatus();
+	if (!DigStatus.IsEmpty())
+	{
+		DrawText(DigStatus, PromptColor, CenterX - 200.f, CenterY + 60.f, Font, 1.f);
+	}
+
 	// The latest message, centred above the crosshair.
 	if (Mining->GetNoticeTimeLeft() > 0.f)
 	{
