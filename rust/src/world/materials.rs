@@ -281,7 +281,7 @@ fn frame(u: f32, v: f32, c: [f32; 3]) -> [f32; 3] {
     if u < 0.06 || u > 0.94 || v < 0.06 || v > 0.94 { [0.93, 0.91, 0.86] } else { c }
 }
 
-pub fn build(images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>) -> Materials {
+pub fn build(images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>, assets: &AssetServer) -> Materials {
     let mut tex = |img: Image| images.add(img);
     let plaster = tex(noise_texture([0.92, 0.88, 0.80], 0.05, 16, 1));
     let wood_light = tex(wood_texture(true));
@@ -293,7 +293,6 @@ pub fn build(images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial
     let rug = tex(rug_texture());
     let tiles_img = tex(tile_texture());
     let boards_img = tex(boards_texture());
-    let carpet_img = tex(noise_texture([0.52, 0.40, 0.52], 0.15, 64, 4));
     let grass_img = tex(noise_texture([0.30, 0.52, 0.22], 0.2, 32, 5));
     let curtain = tex(fabric_texture([0.86, 0.78, 0.62]));
     let leaf = tex(noise_texture([0.2, 0.45, 0.18], 0.15, 16, 6));
@@ -378,7 +377,15 @@ pub fn build(images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial
         map,
         tiles: materials.add(StandardMaterial { base_color_texture: Some(tiles_img), perceptual_roughness: 0.3, uv_transform: Affine2::from_scale(Vec2::splat(1.0 / 0.4)), ..default() }),
         boards: materials.add(StandardMaterial { base_color_texture: Some(boards_img), perceptual_roughness: 0.5, uv_transform: Affine2::from_scale(Vec2::splat(1.0 / 1.2)), ..default() }),
-        carpet: materials.add(StandardMaterial { base_color_texture: Some(carpet_img), perceptual_roughness: 1.0, uv_transform: Affine2::from_scale(Vec2::splat(1.0)), ..default() }),
+        // Bedroom carpet: a real CC0 fabric scan (ambientCG Fabric034, assets/textures), one tile per metre.
+        carpet: materials.add(StandardMaterial {
+            base_color_texture: Some(assets.load("textures/carpet_color.jpg")),
+            normal_map_texture: Some(assets.load("textures/carpet_normal.jpg")),
+            base_color: Color::srgb(0.92, 0.9, 0.87),
+            perceptual_roughness: 0.95,
+            uv_transform: Affine2::from_scale(Vec2::splat(1.0)),
+            ..default()
+        }),
         grass: materials.add(StandardMaterial { base_color_texture: Some(grass_img), perceptual_roughness: 0.95, uv_transform: Affine2::from_scale(Vec2::splat(0.5)), ..default() }),
     }
 }

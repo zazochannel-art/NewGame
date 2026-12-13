@@ -66,7 +66,7 @@ fn setup(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let mats = materials::build(&mut images, &mut materials);
+    let mats = materials::build(&mut images, &mut materials, &assets);
     spawn_parts(&mut commands, &level, &mats, &mut meshes, &assets, &root.0);
 
     // Floors (thin slabs just under y = 0, UVs in metres) and a ceiling that only faces down, so the camera
