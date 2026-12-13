@@ -685,6 +685,30 @@ void ALIHUD::DrawMiningHUD(const ALICharacter* Character)
 		DrawText(DigStatus, PromptColor, CenterX - 200.f, CenterY + 60.f, Font, 1.f);
 	}
 
+	// Minimap, bottom-right: the mine seen from above, your position as a white square.
+	if (const ALIMine* Mine = Mining->GetMine())
+	{
+		const float MapSize = 180.f;
+		const float CellPx = MapSize / ALIMine::SizeX;
+		const float MapX = Canvas->ClipX - MapSize - 24.f;
+		const float MapY = Canvas->ClipY - MapSize - 24.f;
+		DrawPanel(MapX - 6.f, MapY - 6.f, MapSize + 12.f, MapSize + 12.f);
+		for (int32 Z = 0; Z < ALIMine::SizeZ; ++Z)
+		{
+			for (int32 X = 0; X < ALIMine::SizeX; ++X)
+			{
+				DrawRect(Mine->GetTopColor(X, Z), MapX + X * CellPx, MapY + Z * CellPx, CellPx, CellPx);
+			}
+		}
+		int32 PlayerX = 0;
+		int32 PlayerZ = 0;
+		if (Mine->WorldToColumn(Character->GetActorLocation(), PlayerX, PlayerZ))
+		{
+			DrawRect(FLinearColor::White, MapX + PlayerX * CellPx - 3.f, MapY + PlayerZ * CellPx - 3.f, 6.f, 6.f);
+		}
+		DrawText(FString(TEXT("Mina")), PromptColor, MapX, MapY - 26.f, Font, 1.f);
+	}
+
 	// The latest message, centred above the crosshair.
 	if (Mining->GetNoticeTimeLeft() > 0.f)
 	{

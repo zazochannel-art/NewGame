@@ -330,8 +330,49 @@ bool ALIMine::Occludes(FIntVector Cell) const
 	return LIMining::IsSolid(Cells[IndexOf(Cell)].Rock);
 }
 
+void ALIMine::RebuildTopColors()
+{
+	TopColors.SetNumUninitialized(SizeX * SizeZ);
+	for (int32 Z = 0; Z < SizeZ; ++Z)
+	{
+		for (int32 X = 0; X < SizeX; ++X)
+		{
+			FLinearColor Color(0.05f, 0.07f, 0.10f); // sky: nothing solid above
+			for (int32 Row = Height - 1; Row >= 0; --Row)
+			{
+				const FLIMineCell& Cell = Cells[IndexOf(FIntVector(X, Row, Z))];
+				if (LIMining::IsSolid(Cell.Rock))
+				{
+					Color = (Cell.bHasVein && Cell.bSeen) ? LIMining::OreColor(Cell.Vein.Ore) : LIMining::RockColor(Cell.Rock);
+					break;
+				}
+			}
+			TopColors[X + Z * SizeX] = Color;
+		}
+	}
+}
+
+FLinearColor ALIMine::GetTopColor(int32 X, int32 Z) const
+{
+	if (X < 0 || X >= SizeX || Z < 0 || Z >= SizeZ || !TopColors.IsValidIndex(X + Z * SizeX))
+	{
+		return FLinearColor::Black;
+	}
+	return TopColors[X + Z * SizeX];
+}
+
+bool ALIMine::WorldToColumn(const FVector& WorldPoint, int32& OutX, int32& OutZ) const
+{
+	const FVector G = SwapRowAndZ(WorldPoint - GetActorLocation()) / CellCm;
+	OutX = FMath::FloorToInt(G.X);
+	OutZ = FMath::FloorToInt(G.Z);
+	return OutX >= 0 && OutX < SizeX && OutZ >= 0 && OutZ < SizeZ;
+}
+
 void ALIMine::RebuildMesh()
 {
+	RebuildTopColors();
+
 	// One quad per exposed side. Corners are in grid space, counter-clockwise seen from outside.
 	struct FFace
 	{
