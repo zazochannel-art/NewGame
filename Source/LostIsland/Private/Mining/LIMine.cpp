@@ -251,8 +251,8 @@ bool ALIMine::Raycast(const FVector& WorldStart, const FVector& WorldDir, float 
 	}
 	const float MaxSteps = MaxCm / CellCm;
 
-	const float O[3] = { Origin.X, Origin.Y, Origin.Z };
-	const float D[3] = { Dir.X, Dir.Y, Dir.Z };
+	const float O[3] = { static_cast<float>(Origin.X), static_cast<float>(Origin.Y), static_cast<float>(Origin.Z) };
+	const float D[3] = { static_cast<float>(Dir.X), static_cast<float>(Dir.Y), static_cast<float>(Dir.Z) };
 	int32 Cell[3] = { FMath::FloorToInt(O[0]), FMath::FloorToInt(O[1]), FMath::FloorToInt(O[2]) };
 	int32 Step[3];
 	float TMax[3];
@@ -305,9 +305,9 @@ bool ALIMine::Raycast(const FVector& WorldStart, const FVector& WorldDir, float 
 float ALIMine::DistanceToStation(const FVector& WorldPoint) const
 {
 	const FVector G = SwapRowAndZ(WorldPoint - GetActorLocation()) / CellCm;
-	const float DX = FMath::Max3(0.f, StationMinX - G.X, G.X - StationMaxX);
-	const float DZ = FMath::Max3(0.f, StationMinZ - G.Z, G.Z - StationMaxZ);
-	return FMath::Sqrt(DX * DX + DZ * DZ) * CellCm;
+	const double DX = FMath::Max(0.0, FMath::Max(static_cast<double>(StationMinX) - G.X, G.X - static_cast<double>(StationMaxX)));
+	const double DZ = FMath::Max(0.0, FMath::Max(static_cast<double>(StationMinZ) - G.Z, G.Z - static_cast<double>(StationMaxZ)));
+	return static_cast<float>(FMath::Sqrt(DX * DX + DZ * DZ) * CellCm);
 }
 
 int32 ALIMine::DepthAt(const FVector& WorldPoint) const

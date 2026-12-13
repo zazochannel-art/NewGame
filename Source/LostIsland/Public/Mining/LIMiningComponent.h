@@ -81,6 +81,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LostIsland|Mining")
 	bool bSpawnMineIfMissing = true;
 
+protected:
+	virtual void BeginPlay() override;
+
 private:
 	ALIMine* FindMine();
 	void SpawnMineNearOwner();
