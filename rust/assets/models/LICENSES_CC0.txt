@@ -1,8 +1,0 @@
-Models in this folder:
-- Poly Haven (https://polyhaven.com), CC0: chair, kitchen_table, dining_table, sofa, armchair, coffee_table, tv_stand, bed, nightstand, dresser, bookshelf.
-- Kenney (https://kenney.nl) Furniture Kit and Food Kit, CC0: fridge, bin, tv, item_cheese, item_cookie.
-All public domain (CC0). Fitted to the game by tools/bake_models.py.
-- Quaternius (https://quaternius.com) "Character" from the Ultimate Platformer pack, CC0: milo (with its Idle/Walk/Run/Jump clips), made into a mouse (ears, nose, whiskers, tail, colours) by tools/blender_milo_biped.py.
-- Poly Haven (https://polyhaven.com), CC0, more: trap (mousetrap), toy_box (treasure_chest), plate (carved_wooden_plate), apple (food_apple_01), alarm_clock (alarm_clock_01), books (book_encyclopedia_set_01), desk_lamp (desk_lamp_arm_01), chess (chess_set), pillows (throw_pillows_01), tea_set (tea_set_01), vase (ceramic_vase_02), plant_a/plant_c (potted_plant_01), plant_b (potted_plant_02), plant_small (potted_plant_04), fruit_bowl (wooden_bowl_01), cutting_board (wooden_cutting_board), jug (jug_01), hob_pot (pot_enamel_01), wall_clock (wall_clock).
-- ambientCG (https://ambientcg.com), CC0: item_cookie (3DCookie001), bread (3DBread001), loaf (3DBread003), converted by tools/blender_obj_to_glb.py.
-- ambientCG (https://ambientcg.com), CC0: rust/assets/textures/carpet_* (Fabric034, colour and normal map), bedroom carpet.
