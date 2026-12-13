@@ -92,10 +92,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<ALIMine> Mine;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LostIsland|Mining")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LostIsland|Mining", meta = (AllowPrivateAccess = "true"))
 	TArray<FLIVein> Sack;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LostIsland|Mining")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LostIsland|Mining", meta = (AllowPrivateAccess = "true"))
 	int32 Money = 0;
 
 	FString LastNotice;
