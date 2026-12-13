@@ -55,6 +55,9 @@ public:
 	static constexpr int32 StationMaxZ = 9;
 	/** Cell size in centimetres. */
 	static constexpr float CellCm = 100.f;
+	/** Where a player who spawns the mine starts, in cells (X, Z) on the surface. Near the station. */
+	static constexpr float StartX = 18.5f;
+	static constexpr float StartZ = 6.f;
 
 	ALIMine();
 
@@ -84,6 +87,15 @@ public:
 
 	/** Whole metres below the ground for a row. */
 	static int32 DepthOfRow(int32 Row) { return SurfaceRow - Row; }
+
+	/** Metres below the ground at a world point (0 on or above the ground). */
+	int32 DepthAt(const FVector& WorldPoint) const;
+
+	/** Mine origin that puts a standing player (feet at WorldFeet) on the surface at the start cell. */
+	static FVector OriginFromStartFeet(const FVector& WorldFeet)
+	{
+		return WorldFeet - FVector(StartX * CellCm, StartZ * CellCm, SurfaceRow * CellCm);
+	}
 
 private:
 	void Generate();

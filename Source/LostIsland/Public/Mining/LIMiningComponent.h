@@ -13,9 +13,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FLIMiningNoticeSignature, const FStr
 
 /**
  * Mining for the player: hold to dig the block under the crosshair, keep the ore in a sack,
- * and sell it at the station. Lives on the character; the mine is found in the level.
+ * and sell it at the station. Lives on the character.
  *
- * Phase 1: bare hands, one sack, money counted in lei. Not replicated yet.
+ * If the level has no ALIMine, the locally controlled player gets one spawned next to them.
+ * Phase 1: bare hands, one sack, money in lei. Not replicated yet.
  */
 UCLASS(ClassGroup = (LostIsland), meta = (BlueprintSpawnableComponent))
 class LOSTISLAND_API ULIMiningComponent : public UActorComponent
@@ -36,6 +37,9 @@ public:
 	void SellAtStation();
 
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
+	bool IsNearStation();
+
+	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
 	float GetDigProgress() const { return DigProgress; }
 
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
@@ -47,7 +51,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
 	int32 GetMoney() const { return Money; }
 
-	/** Short messages for the HUD: found ore, full sack, sales. */
+	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
+	ALIMine* GetMine() const { return Mine; }
+
+	/** The latest message and how long (seconds) it stays on screen. */
+	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
+	FString GetLastNotice() const { return LastNotice; }
+
+	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
+	float GetNoticeTimeLeft() const { return NoticeTimeLeft; }
+
+	/** Short messages: found ore, full sack, sales. */
 	UPROPERTY(BlueprintAssignable, Category = "LostIsland|Mining")
 	FLIMiningNoticeSignature OnNotice;
 
@@ -63,11 +77,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LostIsland|Mining", meta = (ClampMin = "1.0"))
 	float SackCapacityKg = 12.f;
 
-protected:
-	virtual void BeginPlay() override;
+	/** Spawn a mine next to the local player when the level has none. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LostIsland|Mining")
+	bool bSpawnMineIfMissing = true;
 
 private:
 	ALIMine* FindMine();
+	void SpawnMineNearOwner();
 	void Notice(const FString& Text);
 	void ResetDig();
 	bool CanTake(const FLIVein& Vein) const;
@@ -82,6 +98,9 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LostIsland|Mining")
 	int32 Money = 0;
 
+	FString LastNotice;
+	float NoticeTimeLeft = 0.f;
+	bool bMineChecked = false;
 	bool bDigHeld = false;
 	float DigProgress = 0.f;
 	FIntVector DigTarget = FIntVector(-1, -1, -1);

@@ -6,6 +6,8 @@
 #include "Interaction/LIInteractionComponent.h"
 #include "Survival/LISurvivalComponent.h"
 #include "Inventory/LIInventoryComponent.h"
+#include "Mining/LIMine.h"
+#include "Mining/LIMiningComponent.h"
 #include "Items/LIItemRegistrySubsystem.h"
 #include "Items/LIItemDefinition.h"
 #include "Crafting/LICraftingComponent.h"
@@ -183,6 +185,7 @@ void ALIHUD::DrawGameHUD()
 	{
 		DrawHotbar(Character);
 		DrawInventoryNotices(Character);
+		DrawMiningHUD(Character);
 	}
 
 	// Clock, top-left: "Day 2  21:30  Night"
@@ -643,6 +646,55 @@ void ALIHUD::DrawCraftingPanel(const ALICharacter* Character, float X, float Y, 
 
 	DrawText(LOCTEXT("CraftHint", "Press the number to craft").ToString(), FLinearColor(0.7f, 0.7f, 0.7f, 1.f),
 		X + Padding, Y + Height - 22.f, SmallFont, 1.f);
+}
+
+void ALIHUD::DrawMiningHUD(const ALICharacter* Character)
+{
+	ULIMiningComponent* Mining = Character->GetMiningComponent();
+	if (!Mining)
+	{
+		return;
+	}
+
+	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+	const float CenterX = Canvas->ClipX * 0.5f;
+	const float CenterY = Canvas->ClipY * 0.5f;
+
+	// Money, sack and depth, top-left under the clock.
+	const float PanelX = 16.f;
+	const float PanelY = 150.f;
+	DrawPanel(PanelX - 8.f, PanelY - 6.f, 300.f, 92.f);
+	const int32 Depth = Mining->GetMine() ? Mining->GetMine()->DepthAt(Character->GetActorLocation()) : 0;
+	DrawText(FString::Printf(TEXT("Bani: %d lei"), Mining->GetMoney()), PromptColor, PanelX, PanelY, Font, 1.f);
+	DrawText(FString::Printf(TEXT("Sac: %.1f / %.0f kg (%d buc.)"), Mining->GetSackWeightKg(), Mining->SackCapacityKg, Mining->GetSackCount()),
+		FLinearColor(0.85f, 0.9f, 1.f), PanelX, PanelY + 26.f, Font, 1.f);
+	DrawText(FString::Printf(TEXT("Adâncime: %d m"), Depth), FLinearColor(0.75f, 0.75f, 0.75f), PanelX, PanelY + 52.f, Font, 1.f);
+
+	// Dig progress under the crosshair.
+	const float Progress = Mining->GetDigProgress();
+	if (Progress > 0.f)
+	{
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), CenterX - 70.f, CenterY + 40.f, 140.f, 10.f);
+		DrawRect(StaminaColor, CenterX - 70.f, CenterY + 40.f, 140.f * FMath::Clamp(Progress, 0.f, 1.f), 10.f);
+	}
+
+	// The latest message, centred above the crosshair.
+	if (Mining->GetNoticeTimeLeft() > 0.f)
+	{
+		const FString Notice = Mining->GetLastNotice();
+		float W = 0.f, H = 0.f;
+		GetTextSize(Notice, W, H, Font, 1.f);
+		DrawText(Notice, PromptColor, CenterX - W * 0.5f, CenterY - 140.f, Font, 1.f);
+	}
+
+	// Sell hint when standing at the station.
+	if (Mining->IsNearStation())
+	{
+		const FString Hint = TEXT("[Y] Vinde la stație");
+		float W = 0.f, H = 0.f;
+		GetTextSize(Hint, W, H, Font, 1.f);
+		DrawText(Hint, StaminaColor, CenterX - W * 0.5f, CenterY + 60.f, Font, 1.f);
+	}
 }
 
 void ALIHUD::DrawInventoryNotices(const ALICharacter* Character)

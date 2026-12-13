@@ -118,6 +118,8 @@ public:
 	UCameraComponent* GetFollowCamera() const { return FollowCamera; }
 	ULIInteractionComponent* GetInteractionComponent() const { return InteractionComponent; }
 
+	ULIMiningComponent* GetMiningComponent() const { return MiningComponent; }
+
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Survival")
 	ULISurvivalComponent* GetSurvivalComponent() const { return SurvivalComponent; }
 

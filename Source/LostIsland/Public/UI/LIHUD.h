@@ -47,6 +47,7 @@ protected:
 	void DrawInventoryPanel(const class ALICharacter* Character);
 	void DrawHotbar(const class ALICharacter* Character);
 	void DrawInventoryNotices(const class ALICharacter* Character);
+	void DrawMiningHUD(const class ALICharacter* Character);
 	void DrawCraftingPanel(const class ALICharacter* Character, float X, float Y, float Height);
 
 	/** Inventory grid layout. */

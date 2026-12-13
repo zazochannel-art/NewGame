@@ -3,6 +3,7 @@
 #include "Mining/LIMine.h"
 
 #include "ProceduralMeshComponent.h"
+#include "Visuals/LILowPolyMesh.h"
 
 namespace
 {
@@ -110,6 +111,10 @@ ALIMine::ALIMine()
 void ALIMine::BeginPlay()
 {
 	Super::BeginPlay();
+	if (!CellMaterial)
+	{
+		CellMaterial = LIGetVertexColorMaterial(); // null outside the editor: engine default
+	}
 	Generate();
 	RebuildMesh();
 }
@@ -303,6 +308,12 @@ float ALIMine::DistanceToStation(const FVector& WorldPoint) const
 	const float DX = FMath::Max3(0.f, StationMinX - G.X, G.X - StationMaxX);
 	const float DZ = FMath::Max3(0.f, StationMinZ - G.Z, G.Z - StationMaxZ);
 	return FMath::Sqrt(DX * DX + DZ * DZ) * CellCm;
+}
+
+int32 ALIMine::DepthAt(const FVector& WorldPoint) const
+{
+	const FVector G = SwapRowAndZ(WorldPoint - GetActorLocation()) / CellCm;
+	return FMath::Max(0, DepthOfRow(FMath::FloorToInt(G.Y)));
 }
 
 bool ALIMine::Occludes(FIntVector Cell) const

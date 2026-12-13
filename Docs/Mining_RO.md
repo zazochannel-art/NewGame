@@ -9,17 +9,19 @@ Ce face faza 1: o mină de blocuri (pământ, nisip, rocă moale/tare, rocă den
 - `ULIMiningComponent` (`Mining/LIMiningComponent.*`): ține sacul și banii, sapă cât timp e apăsat butonul, vinde la stație.
 - `ALICharacter`: componenta de minerit, input-ul de săpat (clic stânga ținut apăsat) și de vânzare (tasta Y).
 
-## Cum o pui în nivel
+## Cum o pornești
 
-1. Compilează proiectul (editorul trebuie închis sau folosește Live Coding).
-2. În editor, din Place Actors caută `LIMine` și pune-l în nivel, în zona unde pornești.
-3. Pune stația (are coordonate fixe în mină): jucătorul trebuie să fie la maxim 2 m de ea ca să vândă.
-4. Pornește jocul, ține clic stânga pe o țintă, apasă Y lângă stație.
+1. Compilează proiectul pe PC (vezi mai jos).
+2. Pornești jocul. Dacă nivelul nu are o mină, jucătorul primește una lângă el, cu stația de vânzare la câțiva metri (`ULIMiningComponent::bSpawnMineIfMissing`).
+3. Ții clic stânga pe o țintă ca să sapi. Mesajele apar deasupra țintei, banii și sacul sunt în colțul din stânga sus.
+4. Ca să vinzi, stai lângă stație și apeși Y.
+
+Dacă vrei o mină pusă de tine în nivel, adaug-o din Place Actors (`LIMine`). Componenta o găsește și nu mai creează una.
 
 ## Ce NU e încă (faza 1)
 
-- HUD: notificările există (`OnNotice` pe componentă), dar nu sunt desenate. Următorul pas.
+- HUD: desenat în cod (`ALIHUD::DrawMiningHUD`), dar necompilat și netestat încă.
 - Replicare (co-op): săparea e locală.
 - Unelte, rafinare, mașini, transport, automatizare: fazele 2–4.
 - Mesh-ul e cubic; terenul neted vine mai târziu.
-- Materialul cu culori de vârf trebuie setat în editor (`CellMaterial` pe `ALIMine`); fără el, culorile pot să nu apară.
+- Culorile de vârf vin din `LIGetVertexColorMaterial()` (doar în editor). În jocul împachetat mina apare gri.

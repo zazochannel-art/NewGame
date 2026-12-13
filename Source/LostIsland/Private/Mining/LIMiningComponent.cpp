@@ -2,11 +2,17 @@
 
 #include "Mining/LIMiningComponent.h"
 
+#include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
-#include "GameFramework/Pawn.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "Mining/LIMine.h"
+
+namespace
+{
+	constexpr float NoticeSeconds = 4.f;
+}
 
 ULIMiningComponent::ULIMiningComponent()
 {
@@ -32,8 +38,29 @@ ALIMine* ULIMiningComponent::FindMine()
 	return Mine;
 }
 
+void ULIMiningComponent::SpawnMineNearOwner()
+{
+	ACharacter* CharacterOwner = Cast<ACharacter>(GetOwner());
+	if (!CharacterOwner)
+	{
+		return;
+	}
+	const float HalfHeight = CharacterOwner->GetCapsuleComponent() ? CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 88.f;
+	const FVector Feet = CharacterOwner->GetActorLocation() - FVector(0.f, 0.f, HalfHeight);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Mine = GetWorld()->SpawnActor<ALIMine>(ALIMine::StaticClass(), ALIMine::OriginFromStartFeet(Feet), FRotator::ZeroRotator, Params);
+	if (Mine)
+	{
+		Notice(TEXT("Ai o mină lângă tine. Ține clic stânga ca să sapi."));
+	}
+}
+
 void ULIMiningComponent::Notice(const FString& Text)
 {
+	LastNotice = Text;
+	NoticeTimeLeft = NoticeSeconds;
 	OnNotice.Broadcast(Text);
 }
 
@@ -73,9 +100,28 @@ float ULIMiningComponent::MarketMultiplier() const
 	return 1.f + 0.2f * FMath::Sin(GetWorld()->GetTimeSeconds() / 90.f);
 }
 
+bool ULIMiningComponent::IsNearStation()
+{
+	ALIMine* MineActor = FindMine();
+	return MineActor && GetOwner() && MineActor->DistanceToStation(GetOwner()->GetActorLocation()) <= StationReachCm;
+}
+
 void ULIMiningComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	NoticeTimeLeft = FMath::Max(0.f, NoticeTimeLeft - DeltaTime);
+
+	// Once per session: spawn a mine if the level has none and this is the player's own character.
+	APawn* PawnOwner = Cast<APawn>(GetOwner());
+	if (!bMineChecked && PawnOwner && PawnOwner->IsLocallyControlled())
+	{
+		bMineChecked = true;
+		if (!FindMine() && bSpawnMineIfMissing)
+		{
+			SpawnMineNearOwner();
+		}
+	}
 
 	if (!bDigHeld)
 	{
@@ -83,7 +129,6 @@ void ULIMiningComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	}
 
 	ALIMine* MineActor = FindMine();
-	APawn* PawnOwner = Cast<APawn>(GetOwner());
 	APlayerController* PC = PawnOwner ? Cast<APlayerController>(PawnOwner->GetController()) : nullptr;
 	if (!MineActor || !PC)
 	{
@@ -167,7 +212,7 @@ void ULIMiningComponent::SellAtStation()
 		Notice(TEXT("Nu există nicio mină în nivel."));
 		return;
 	}
-	if (MineActor->DistanceToStation(GetOwner()->GetActorLocation()) > StationReachCm)
+	if (!IsNearStation())
 	{
 		Notice(TEXT("Mergi la stația de vânzare."));
 		return;
