@@ -65,6 +65,72 @@ pub struct Materials {
     pub boards: Handle<StandardMaterial>,
     pub carpet: Handle<StandardMaterial>,
     pub grass: Handle<StandardMaterial>,
+    /// Cartoon look only: the black ink of the outline (an inverted copy of each part, drawn behind it).
+    pub outline: Option<Handle<StandardMaterial>>,
+}
+
+/// The cartoon look: flat, bright colours with soft matte shading and black outlines (see `Materials::outline`).
+/// Floors and walls are plain colour too, so the rooms read as toy-like sets.
+pub fn build_cartoon(materials: &mut Assets<StandardMaterial>) -> Materials {
+    let flat = |materials: &mut Assets<StandardMaterial>, c: (f32, f32, f32), rough: f32| {
+        materials.add(StandardMaterial { base_color: Color::srgb(c.0, c.1, c.2), perceptual_roughness: rough, reflectance: 0.25, ..default() })
+    };
+    let mut map = HashMap::new();
+    let table: &[(Mat, (f32, f32, f32), f32)] = &[
+        (Mat::Wall, (0.99, 0.94, 0.82), 0.9),
+        (Mat::Wood, (0.90, 0.62, 0.36), 0.6),
+        (Mat::DarkWood, (0.56, 0.34, 0.20), 0.6),
+        (Mat::CabinetPaint, (0.52, 0.84, 0.62), 0.6),
+        (Mat::Stone, (0.50, 0.50, 0.56), 0.7),
+        (Mat::Steel, (0.82, 0.85, 0.90), 0.4),
+        (Mat::DarkSteel, (0.26, 0.28, 0.33), 0.5),
+        (Mat::Enamel, (0.98, 0.98, 0.96), 0.4),
+        (Mat::Glass, (0.62, 0.86, 0.98), 0.2),
+        (Mat::Ceramic, (0.99, 0.99, 1.0), 0.3),
+        (Mat::Mug, (0.30, 0.62, 0.98), 0.3),
+        (Mat::Fabric, (0.36, 0.62, 0.98), 0.9),
+        (Mat::Rug, (0.98, 0.52, 0.38), 0.95),
+        (Mat::Bed, (0.98, 0.56, 0.66), 0.9),
+        (Mat::Pillow, (1.00, 0.96, 0.86), 0.9),
+        (Mat::Interior, (0.94, 0.90, 0.80), 0.85),
+        (Mat::Cardboard, (0.84, 0.63, 0.38), 0.85),
+        (Mat::Screen, (0.10, 0.12, 0.16), 0.2),
+        (Mat::Apple, (0.98, 0.22, 0.20), 0.4),
+        (Mat::Orange, (1.00, 0.62, 0.16), 0.5),
+        (Mat::Bread, (0.92, 0.66, 0.34), 0.85),
+        (Mat::Tablecloth, (0.98, 0.32, 0.32), 0.95),
+        (Mat::Towel, (0.42, 0.78, 0.98), 0.95),
+        (Mat::Cable, (0.12, 0.12, 0.14), 0.5),
+        (Mat::Sheet, (0.96, 0.98, 1.00), 0.9),
+        (Mat::Curtain, (1.00, 0.86, 0.52), 0.9),
+        (Mat::Leaf, (0.38, 0.80, 0.32), 0.7),
+        (Mat::Terracotta, (0.92, 0.52, 0.32), 0.8),
+        (Mat::Backsplash, (0.62, 0.92, 0.96), 0.3),
+        (Mat::PaintingHills, (0.56, 0.84, 0.52), 0.7),
+        (Mat::PaintingSea, (0.42, 0.72, 0.98), 0.7),
+        (Mat::PaintingFlowers, (0.98, 0.62, 0.74), 0.7),
+    ];
+    for &(m, c, r) in table {
+        map.insert(m, flat(materials, c, r));
+    }
+    map.insert(
+        Mat::Sky,
+        materials.add(StandardMaterial { base_color: Color::srgb(0.75, 0.88, 1.0), emissive: LinearRgba::rgb(2.5, 3.0, 3.6), unlit: true, ..default() }),
+    );
+    let outline = materials.add(StandardMaterial {
+        base_color: Color::BLACK,
+        unlit: true,
+        cull_mode: Some(bevy::render::render_resource::Face::Front),
+        ..default()
+    });
+    Materials {
+        map,
+        tiles: flat(materials, (0.86, 0.90, 0.94), 0.5),
+        boards: flat(materials, (0.84, 0.58, 0.36), 0.6),
+        carpet: flat(materials, (0.74, 0.58, 0.92), 0.95),
+        grass: flat(materials, (0.50, 0.82, 0.38), 0.9),
+        outline: Some(outline),
+    }
 }
 
 impl Materials {
@@ -378,6 +444,7 @@ pub fn build(images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial
         tiles: materials.add(StandardMaterial { base_color_texture: Some(tiles_img), perceptual_roughness: 0.3, uv_transform: Affine2::from_scale(Vec2::splat(1.0 / 0.4)), ..default() }),
         boards: materials.add(StandardMaterial { base_color_texture: Some(boards_img), perceptual_roughness: 0.5, uv_transform: Affine2::from_scale(Vec2::splat(1.0 / 1.2)), ..default() }),
         // Bedroom carpet: a real CC0 fabric scan (ambientCG Fabric034, assets/textures), one tile per metre.
+        outline: None,
         carpet: materials.add(StandardMaterial {
             base_color_texture: Some(assets.load("textures/carpet_color.jpg")),
             normal_map_texture: Some(assets.load("textures/carpet_normal.jpg")),

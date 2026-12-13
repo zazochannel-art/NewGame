@@ -198,10 +198,20 @@ pub fn spawn_parts(
         };
         let mut e = commands.spawn((
             HousePart,
-            Mesh3d(mesh),
+            Mesh3d(mesh.clone()),
             MeshMaterial3d(mats.get(part.mat)),
             Transform::from_translation(center).with_scale(scale),
         ));
+        // Cartoon outline: an inverted copy a little larger, drawn black behind the part.
+        if let Some(ink) = &mats.outline
+            && size.max_element() > 0.05
+            && !matches!(part.mat, Mat::Sky | Mat::Glass | Mat::Screen)
+        {
+            // The ink is a fixed thickness in metres (a few mm to 1.2 cm), so tall walls don't get heavy black edges.
+            let d = (size.min_element() * 0.12).clamp(0.004, 0.012);
+            let grow = (size + Vec3::splat(2.0 * d)) / size;
+            e.with_child((Mesh3d(mesh), MeshMaterial3d(ink.clone()), Transform::from_scale(grow), NotShadowCaster));
+        }
         // Tiny decor (handles, burners, the window pane) needn't cast shadows.
         if size.x.min(size.y).min(size.z) < 0.03 && size.max_element() < 0.3 || part.mat == Mat::Sky {
             e.insert(NotShadowCaster);
