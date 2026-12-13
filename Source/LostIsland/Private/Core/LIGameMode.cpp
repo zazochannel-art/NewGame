@@ -640,6 +640,13 @@ void ALIGameMode::SpawnYardProps()
 		{ ELIAnimalSpecies::Hen,   FVector2D(-120.f, -1700.f), 180.f, 200.f },
 		{ ELIAnimalSpecies::Hen,   FVector2D(-260.f, -1900.f), 300.f, 200.f },
 	};
+	// No farm animals for the mining prototype. Set to true to bring them back.
+	constexpr bool bSpawnFarmAnimals = false;
+	if (!bSpawnFarmAnimals)
+	{
+		return;
+	}
+
 	int32 Seed = 7;
 	for (const FAnimalSpot& Spot : Animals)
 	{
