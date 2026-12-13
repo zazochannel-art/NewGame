@@ -55,8 +55,8 @@ public:
 	static constexpr int32 StationMaxZ = 9;
 	/** Cell size in centimetres. */
 	static constexpr float CellCm = 100.f;
-	/** Where a player who spawns the mine starts, in cells (X, Z) on the surface. Near the station. */
-	static constexpr float StartX = 18.5f;
+	/** Where a player who spawns the mine starts, in cells (X, Z) on the surface. Within reach of the station. */
+	static constexpr float StartX = 23.5f;
 	static constexpr float StartZ = 6.f;
 
 	ALIMine();

@@ -12,6 +12,8 @@
 namespace
 {
 	constexpr float NoticeSeconds = 4.f;
+	/** A spawned mine floats this far above the spot (100 m), so the terrain never hides it. The player is moved onto it. */
+	constexpr float MineLiftCm = 10000.f;
 }
 
 ULIMiningComponent::ULIMiningComponent()
@@ -47,13 +49,15 @@ void ULIMiningComponent::SpawnMineNearOwner()
 	}
 	const float HalfHeight = CharacterOwner->GetCapsuleComponent() ? CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 88.f;
 	const FVector Feet = CharacterOwner->GetActorLocation() - FVector(0.f, 0.f, HalfHeight);
+	const FVector MineFeet = Feet + FVector(0.f, 0.f, MineLiftCm);
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	Mine = GetWorld()->SpawnActor<ALIMine>(ALIMine::StaticClass(), ALIMine::OriginFromStartFeet(Feet), FRotator::ZeroRotator, Params);
+	Mine = GetWorld()->SpawnActor<ALIMine>(ALIMine::StaticClass(), ALIMine::OriginFromStartFeet(MineFeet), FRotator::ZeroRotator, Params);
 	if (Mine)
 	{
-		Notice(TEXT("Ai o mină lângă tine. Ține clic stânga ca să sapi."));
+		CharacterOwner->TeleportTo(MineFeet + FVector(0.f, 0.f, HalfHeight), CharacterOwner->GetActorRotation());
+		Notice(TEXT("Ai fost dus la mina de sus (100 m). Ține clic stânga ca să sapi."));
 	}
 }
 
