@@ -11,6 +11,7 @@ class UAnimSequenceBase;
 class UInputAction;
 class UInputMappingContext;
 class ULIInteractionComponent;
+class ULIMiningComponent;
 class ULISurvivalComponent;
 class ULIInventoryComponent;
 class ULICraftingComponent;
@@ -117,6 +118,8 @@ public:
 	UCameraComponent* GetFollowCamera() const { return FollowCamera; }
 	ULIInteractionComponent* GetInteractionComponent() const { return InteractionComponent; }
 
+	ULIMiningComponent* GetMiningComponent() const { return MiningComponent; }
+
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Survival")
 	ULISurvivalComponent* GetSurvivalComponent() const { return SurvivalComponent; }
 
@@ -161,6 +164,9 @@ protected:
 	void StartSprint();
 	void StopSprint();
 	void Interact();
+	void DigStarted();
+	void DigStopped();
+	void SellAtStation();
 	void ToggleInventory();
 	void Consume();
 	void Place();
@@ -235,6 +241,9 @@ protected:
 	TObjectPtr<ULIInteractionComponent> InteractionComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<ULIMiningComponent> MiningComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<ULISurvivalComponent> SurvivalComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
@@ -299,6 +308,12 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Input")
 	TObjectPtr<UInputAction> InteractAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Input")
+	TObjectPtr<UInputAction> DigAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Input")
+	TObjectPtr<UInputAction> SellAction;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LostIsland|Input")
 	TObjectPtr<UInputAction> ZoomAction;

@@ -1,3 +1,0 @@
-# Small CC0 models: stored in git directly, not LFS.
-*.glb -filter -diff -merge -text
-*.png -filter -diff -merge -text

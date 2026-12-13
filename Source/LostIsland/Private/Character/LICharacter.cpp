@@ -4,6 +4,7 @@
 #include "UI/LIGameSettings.h"
 
 #include "Interaction/LIInteractionComponent.h"
+#include "Mining/LIMiningComponent.h"
 #include "Survival/LISurvivalComponent.h"
 #include "Inventory/LIInventoryComponent.h"
 #include "Crafting/LICraftingComponent.h"
@@ -112,6 +113,7 @@ ALICharacter::ALICharacter()
 	InteractionComponent = CreateDefaultSubobject<ULIInteractionComponent>(TEXT("Interaction"));
 	SurvivalComponent = CreateDefaultSubobject<ULISurvivalComponent>(TEXT("Survival"));
 	InventoryComponent = CreateDefaultSubobject<ULIInventoryComponent>(TEXT("Inventory"));
+	MiningComponent = CreateDefaultSubobject<ULIMiningComponent>(TEXT("Mining"));
 	// Dust and pollen floating around the local player's camera (visual only).
 	CreateDefaultSubobject<ULIAmbientDust>(TEXT("AmbientDust"));
 	CraftingComponent = CreateDefaultSubobject<ULICraftingComponent>(TEXT("Crafting"));
@@ -278,6 +280,16 @@ void ALICharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 	{
 		EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &ALICharacter::Interact);
 	}
+	if (DigAction)
+	{
+		EIC->BindAction(DigAction, ETriggerEvent::Started, this, &ALICharacter::DigStarted);
+		EIC->BindAction(DigAction, ETriggerEvent::Completed, this, &ALICharacter::DigStopped);
+		EIC->BindAction(DigAction, ETriggerEvent::Canceled, this, &ALICharacter::DigStopped);
+	}
+	if (SellAction)
+	{
+		EIC->BindAction(SellAction, ETriggerEvent::Started, this, &ALICharacter::SellAtStation);
+	}
 	if (InventoryAction)
 	{
 		EIC->BindAction(InventoryAction, ETriggerEvent::Started, this, &ALICharacter::ToggleInventory);
@@ -342,6 +354,8 @@ void ALICharacter::EnsureDefaultInput()
 	if (!InventoryAction) { InventoryAction = MakeAction(TEXT("IA_Inventory_Runtime"), EInputActionValueType::Boolean); }
 	if (!ConsumeAction)   { ConsumeAction   = MakeAction(TEXT("IA_Consume_Runtime"),   EInputActionValueType::Boolean); }
 	if (!PlaceAction)     { PlaceAction     = MakeAction(TEXT("IA_Place_Runtime"),     EInputActionValueType::Boolean); }
+	if (!DigAction)       { DigAction       = MakeAction(TEXT("IA_Dig_Runtime"),       EInputActionValueType::Boolean); }
+	if (!SellAction)      { SellAction      = MakeAction(TEXT("IA_Sell_Runtime"),      EInputActionValueType::Boolean); }
 
 	const bool bGenerateCraftActions = CraftSlotActions.Num() == 0;
 	if (bGenerateCraftActions)
@@ -410,6 +424,10 @@ void ALICharacter::EnsureDefaultInput()
 
 	IMC->MapKey(InteractAction, EKeys::E);
 	IMC->MapKey(InteractAction, EKeys::Gamepad_FaceButton_Left);
+
+	// Mining: hold the left mouse button to dig; Y sells at the station.
+	IMC->MapKey(DigAction, EKeys::LeftMouseButton);
+	IMC->MapKey(SellAction, EKeys::Y);
 
 	IMC->MapKey(ZoomAction, EKeys::MouseWheelAxis);
 
@@ -514,6 +532,30 @@ void ALICharacter::Interact()
 	}
 
 	InteractionComponent->TryInteract();
+}
+
+void ALICharacter::DigStarted()
+{
+	if (!IsDead() && MiningComponent)
+	{
+		MiningComponent->SetDigHeld(true);
+	}
+}
+
+void ALICharacter::DigStopped()
+{
+	if (MiningComponent)
+	{
+		MiningComponent->SetDigHeld(false);
+	}
+}
+
+void ALICharacter::SellAtStation()
+{
+	if (!IsDead() && MiningComponent)
+	{
+		MiningComponent->SellAtStation();
+	}
 }
 
 void ALICharacter::ToggleInventory()
