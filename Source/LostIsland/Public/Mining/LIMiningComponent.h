@@ -42,6 +42,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
 	float GetDigProgress() const { return DigProgress; }
 
+	/** Diagnostic line for the dig attempt, empty when not digging. */
+	const FString& GetDigStatus() const { return DigStatus; }
+
 	UFUNCTION(BlueprintPure, Category = "LostIsland|Mining")
 	float GetSackWeightKg() const;
 
@@ -106,5 +109,6 @@ private:
 	bool bMineChecked = false;
 	bool bDigHeld = false;
 	float DigProgress = 0.f;
+	FString DigStatus;
 	FIntVector DigTarget = FIntVector(-1, -1, -1);
 };

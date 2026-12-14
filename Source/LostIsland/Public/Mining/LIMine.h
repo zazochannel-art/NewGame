@@ -91,6 +91,12 @@ public:
 	/** Metres below the ground at a world point (0 on or above the ground). */
 	int32 DepthAt(const FVector& WorldPoint) const;
 
+	/** Colour of the highest solid block in column (X, Z), for the minimap. Sky colour when nothing is solid. */
+	FLinearColor GetTopColor(int32 X, int32 Z) const;
+
+	/** Grid column (X, Z) under a world point. False when the point is outside the mine footprint. */
+	bool WorldToColumn(const FVector& WorldPoint, int32& OutX, int32& OutZ) const;
+
 	/** Mine origin that puts a standing player (feet at WorldFeet) on the surface at the start cell. */
 	static FVector OriginFromStartFeet(const FVector& WorldFeet)
 	{
@@ -100,10 +106,14 @@ public:
 private:
 	void Generate();
 	void RebuildMesh();
+	void RebuildTopColors();
 	int32 IndexOf(FIntVector Cell) const;
 	bool Occludes(FIntVector Cell) const;
 
 	TArray<FLIMineCell> Cells;
+
+	/** Minimap colours, one per column, index X + Z * SizeX. Rebuilt with the mesh. */
+	TArray<FLinearColor> TopColors;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mining")
 	TObjectPtr<UProceduralMeshComponent> MeshComp;

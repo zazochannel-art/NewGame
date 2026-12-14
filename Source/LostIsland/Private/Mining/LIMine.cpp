@@ -288,7 +288,8 @@ bool ALIMine::Raycast(const FVector& WorldStart, const FVector& WorldDir, float 
 		const FIntVector Hit(Cell[0], Cell[1], Cell[2]);
 		if (!IsInside(Hit))
 		{
-			return false;
+			// Outside the grid so far: keep walking, the ray may enter the mine later.
+			continue;
 		}
 		if (LIMining::IsSolid(Cells[IndexOf(Hit)].Rock))
 		{
@@ -329,8 +330,49 @@ bool ALIMine::Occludes(FIntVector Cell) const
 	return LIMining::IsSolid(Cells[IndexOf(Cell)].Rock);
 }
 
+void ALIMine::RebuildTopColors()
+{
+	TopColors.SetNumUninitialized(SizeX * SizeZ);
+	for (int32 Z = 0; Z < SizeZ; ++Z)
+	{
+		for (int32 X = 0; X < SizeX; ++X)
+		{
+			FLinearColor Color(0.05f, 0.07f, 0.10f); // sky: nothing solid above
+			for (int32 Row = Height - 1; Row >= 0; --Row)
+			{
+				const FLIMineCell& Cell = Cells[IndexOf(FIntVector(X, Row, Z))];
+				if (LIMining::IsSolid(Cell.Rock))
+				{
+					Color = (Cell.bHasVein && Cell.bSeen) ? LIMining::OreColor(Cell.Vein.Ore) : LIMining::RockColor(Cell.Rock);
+					break;
+				}
+			}
+			TopColors[X + Z * SizeX] = Color;
+		}
+	}
+}
+
+FLinearColor ALIMine::GetTopColor(int32 X, int32 Z) const
+{
+	if (X < 0 || X >= SizeX || Z < 0 || Z >= SizeZ || !TopColors.IsValidIndex(X + Z * SizeX))
+	{
+		return FLinearColor::Black;
+	}
+	return TopColors[X + Z * SizeX];
+}
+
+bool ALIMine::WorldToColumn(const FVector& WorldPoint, int32& OutX, int32& OutZ) const
+{
+	const FVector G = SwapRowAndZ(WorldPoint - GetActorLocation()) / CellCm;
+	OutX = FMath::FloorToInt(G.X);
+	OutZ = FMath::FloorToInt(G.Z);
+	return OutX >= 0 && OutX < SizeX && OutZ >= 0 && OutZ < SizeZ;
+}
+
 void ALIMine::RebuildMesh()
 {
+	RebuildTopColors();
+
 	// One quad per exposed side. Corners are in grid space, counter-clockwise seen from outside.
 	struct FFace
 	{
@@ -347,6 +389,26 @@ void ALIMine::RebuildMesh()
 		{ FIntVector(0, -1, 0), FVector(0, -1, 0), { FVector(0, 0, 0), FVector(1, 0, 0), FVector(1, 0, 1), FVector(0, 0, 1) }, 0.50f },
 		{ FIntVector(0, 0, 1),  FVector(0, 0, 1),  { FVector(1, 0, 1), FVector(1, 1, 1), FVector(0, 1, 1), FVector(0, 0, 1) }, 0.90f },
 		{ FIntVector(0, 0, -1), FVector(0, 0, -1), { FVector(0, 0, 0), FVector(0, 1, 0), FVector(1, 1, 0), FVector(1, 0, 0) }, 0.90f },
+	};
+
+	// Ambient occlusion: a corner with solid blocks next to it is darker, so pits and corners read as depth.
+	auto SetAxis = [](FIntVector& Vec, int32 Axis, int32 Value)
+	{
+		if (Axis == 0) { Vec.X = Value; }
+		else if (Axis == 1) { Vec.Y = Value; }
+		else { Vec.Z = Value; }
+	};
+	auto CornerOcclusion = [this, &SetAxis](const FIntVector& Layer, const FVector& Corner, int32 AxisB, int32 AxisC) -> float
+	{
+		FIntVector DB(0, 0, 0);
+		FIntVector DC(0, 0, 0);
+		SetAxis(DB, AxisB, Corner[AxisB] > 0.5 ? 1 : -1);
+		SetAxis(DC, AxisC, Corner[AxisC] > 0.5 ? 1 : -1);
+		const int32 Side1 = Occludes(Layer + DB) ? 1 : 0;
+		const int32 Side2 = Occludes(Layer + DC) ? 1 : 0;
+		const int32 Diagonal = Occludes(Layer + DB + DC) ? 1 : 0;
+		const int32 Light = (Side1 && Side2) ? 0 : 3 - (Side1 + Side2 + Diagonal);
+		return 0.42f + 0.58f * (Light / 3.f);
 	};
 
 	TArray<FVector> Vertices;
@@ -383,12 +445,16 @@ void ALIMine::RebuildMesh()
 					}
 					const int32 First = Vertices.Num();
 					const FLinearColor Shaded = Base * (Variation * Face.Shade);
+					const int32 Axis = Face.Step.X != 0 ? 0 : (Face.Step.Y != 0 ? 1 : 2);
+					const int32 AxisB = (Axis + 1) % 3;
+					const int32 AxisC = (Axis + 2) % 3;
 					for (const FVector& Corner : Face.Corners)
 					{
+						const float Ao = CornerOcclusion(Cell + Face.Step, Corner, AxisB, AxisC);
 						Vertices.Add(SwapRowAndZ(FVector(X + Corner.X, Row + Corner.Y, Z + Corner.Z)) * CellCm);
 						Normals.Add(SwapRowAndZ(Face.Normal));
 						UVs.Add(FVector2D(0.f, 0.f));
-						Colors.Add(FLinearColor(Shaded.R, Shaded.G, Shaded.B, 1.f));
+						Colors.Add(FLinearColor(Shaded.R * Ao, Shaded.G * Ao, Shaded.B * Ao, 1.f));
 						Tangents.Add(FProcMeshTangent(1.f, 0.f, 0.f));
 					}
 					// Unreal treats clockwise as the front face, so the order is reversed here.
