@@ -12,7 +12,7 @@ Ce face faza 1: o mină de blocuri (pământ, nisip, rocă moale/tare, rocă den
 ## Cum o pornești
 
 1. Compilează proiectul pe PC (vezi mai jos).
-2. Pornești jocul. Dacă nivelul nu are o mină, se creează una la nivelul pământului, lângă jucător, cu suprafața deasupra celui mai înalt punct al terenului de sub ea (`ULIMiningComponent::bSpawnMineIfMissing`, `HighestGroundUnderMine`). Jucătorul este dus pe suprafața minei, lângă stația de vânzare. Terenul nu o mai ascunde, pentru că suprafața e ridicată peste el.
+2. Pornești jocul. Dacă nivelul nu are o mină, se creează una în teren, lângă jucător, cu suprafața la nivelul locului unde stai (`ULIMiningComponent::bSpawnMineIfMissing`, `GroundClearanceCm`). Jucătorul este dus pe suprafața ei, lângă stația de vânzare. Partea de mină unde terenul e mai sus se ascunde sub pământ, iar pereții se văd acolo unde terenul e mai jos.
 3. Ții clic stânga pe o țintă ca să sapi. Mesajele apar deasupra țintei, banii și sacul sunt în colțul din stânga sus.
 4. Ca să vinzi, stai lângă stație și apeși Y.
 

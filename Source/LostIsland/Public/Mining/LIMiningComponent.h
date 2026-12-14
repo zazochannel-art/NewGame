@@ -90,8 +90,6 @@ protected:
 private:
 	ALIMine* FindMine();
 	void SpawnMineNearOwner();
-	/** Top of the terrain under the mine footprint that starts at Feet (the highest island hit). Feet.Z when nothing is found. */
-	float HighestGroundUnderMine(const FVector& Feet) const;
 	void Notice(const FString& Text);
 	void ResetDig();
 	bool CanTake(const FLIVein& Vein) const;
